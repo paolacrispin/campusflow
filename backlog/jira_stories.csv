@@ -1,0 +1,81 @@
+﻿Summary,Issue Type,Description,Priority,Labels
+HU-01 — Como estudiante quiero crear cuenta e iniciar sesión para conservar mi agenda.,Story,"Historia: Como estudiante quiero crear cuenta e iniciar sesión para conservar mi agenda.
+Criterio: La sesión persiste y cada usuario solo puede ver sus datos.
+Responsable sugerido: Líder
+Dependencias: ninguna
+Puntos orientativos: 3",Highest,"dabe,e01,mvp"
+HU-02 — Como estudiante quiero importar mi horario PDF UPSA para no registrar clases manualmente.,Story,"Historia: Como estudiante quiero importar mi horario PDF UPSA para no registrar clases manualmente.
+Criterio: Selecciona un PDF y extrae bloques de plantilla soportada; ante error ofrece alternativa.
+Responsable sugerido: Compañera
+Dependencias: SPIKE-PDF
+Puntos orientativos: 5",Highest,"dabe,e02,mvp"
+HU-03 — Como estudiante quiero revisar y corregir clases antes de importarlas.,Story,"Historia: Como estudiante quiero revisar y corregir clases antes de importarlas.
+Criterio: Muestra lista editable; no guarda sin confirmación; errores identificados.
+Responsable sugerido: Compañera
+Dependencias: HU-02
+Puntos orientativos: 3",Highest,"dabe,e02,mvp"
+HU-04 — Como estudiante quiero guardar horarios sin duplicados al reimportar.,Story,"Historia: Como estudiante quiero guardar horarios sin duplicados al reimportar.
+Criterio: Guardado transaccional, vigencia confirmada, sin borrar bloques manuales.
+Responsable sugerido: Líder + Compañera
+Dependencias: HU-03,HU-01
+Puntos orientativos: 5",Highest,"dabe,e02,mvp"
+HU-05 — Como estudiante quiero gestionar materias y tareas con plazo y tiempo restante.,Story,"Historia: Como estudiante quiero gestionar materias y tareas con plazo y tiempo restante.
+Criterio: Crear, editar, completar, eliminar con validaciones y persistencia.
+Responsable sugerido: Líder
+Dependencias: HU-01
+Puntos orientativos: 5",Highest,"dabe,e03,mvp"
+HU-06 — Como estudiante quiero consultar mi agenda semanal.,Story,"Historia: Como estudiante quiero consultar mi agenda semanal.
+Criterio: Se visualizan bloques por día, materia, grupo y hora.
+Responsable sugerido: Compañera
+Dependencias: HU-04
+Puntos orientativos: 3",High,"dabe,e04,mvp"
+HU-07 — Como estudiante quiero bloquear tiempos personales no disponibles.,Story,"Historia: Como estudiante quiero bloquear tiempos personales no disponibles.
+Criterio: Los bloqueos se guardan y restan de disponibilidad.
+Responsable sugerido: Líder
+Dependencias: HU-01
+Puntos orientativos: 3",High,"dabe,e04,mvp"
+HU-08 — Como estudiante quiero identificar espacios libres sin solapamiento.,Story,"Historia: Como estudiante quiero identificar espacios libres sin solapamiento.
+Criterio: Respeta clases, bloqueos, vigencia, buffers y duración mínima.
+Responsable sugerido: Líder
+Dependencias: HU-04,HU-07
+Puntos orientativos: 5",Highest,"dabe,e04,mvp"
+HU-09 — Como estudiante quiero una recomendación viable y explicada.,Story,"Historia: Como estudiante quiero una recomendación viable y explicada.
+Criterio: No recomienda tarea inviable o fuera de plazo; explica duración y urgencia.
+Responsable sugerido: Líder
+Dependencias: HU-05,HU-08
+Puntos orientativos: 5",Highest,"dabe,e05,mvp"
+HU-10 — Como estudiante quiero aceptar o rechazar una sugerencia.,Story,"Historia: Como estudiante quiero aceptar o rechazar una sugerencia.
+Criterio: Registra decisión sin marcar tarea completa automáticamente.
+Responsable sugerido: Compañera
+Dependencias: HU-09
+Puntos orientativos: 3",High,"dabe,e05,mvp"
+HU-11 — Como estudiante quiero registrar minutos realizados y actualizar pendientes.,Story,"Historia: Como estudiante quiero registrar minutos realizados y actualizar pendientes.
+Criterio: Descuenta de manera atómica; no permite valores negativos.
+Responsable sugerido: Líder
+Dependencias: HU-05,HU-10
+Puntos orientativos: 3",Highest,"dabe,e05,mvp"
+HU-12 — Como estudiante quiero indicar si una sugerencia fue útil.,Story,"Historia: Como estudiante quiero indicar si una sugerencia fue útil.
+Criterio: Guarda feedback ligado a la tarea y usuario.
+Responsable sugerido: Compañera
+Dependencias: HU-10
+Puntos orientativos: 2",High,"dabe,e05,mvp"
+HU-13 — Como equipo queremos pruebas automáticas y CI para integrar sin regresiones.,Story,"Historia: Como equipo queremos pruebas automáticas y CI para integrar sin regresiones.
+Criterio: CI analiza, prueba y compila web en PR; RLS multiusuario probada.
+Responsable sugerido: Ambas
+Dependencias: HU-01,HU-05
+Puntos orientativos: 5",Highest,"dabe,e06,mvp"
+HU-14 — Como evaluadoras queremos probar el MVP con estudiantes reales.,Story,"Historia: Como evaluadoras queremos probar el MVP con estudiantes reales.
+Criterio: Piloto consentido; métricas y entrevistas registradas sin datos innecesarios.
+Responsable sugerido: Ambas
+Dependencias: HU-09,HU-10,HU-11
+Puntos orientativos: 3",High,"dabe,e06,mvp"
+HU-15 — Como estudiante quiero registrar clases manualmente si falla el PDF.,Story,"Historia: Como estudiante quiero registrar clases manualmente si falla el PDF.
+Criterio: Puedo añadir y corregir bloques sin depender de PDF.
+Responsable sugerido: Compañera
+Dependencias: HU-03
+Puntos orientativos: 3",Highest,"dabe,e02,mvp"
+HU-16 — Como estudiante quiero acceder desde el navegador del teléfono.,Story,"Historia: Como estudiante quiero acceder desde el navegador del teléfono.
+Criterio: HTTPS y verificación de flujo principal en dispositivos objetivo.
+Responsable sugerido: Ambas
+Dependencias: HU-06,HU-10
+Puntos orientativos: 3",Highest,"dabe,e06,mvp"

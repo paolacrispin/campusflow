@@ -1,0 +1,34 @@
+{
+  "notice": "FICTICIO: no contiene horarios ni personas reales",
+  "institution": "UPSA (plantilla de prueba sintetica)",
+  "subjects": [
+    {
+      "code": "MAT101",
+      "group": "A",
+      "name": "Materia ficticia A"
+    },
+    {
+      "code": "MAT102",
+      "group": "B",
+      "name": "Materia ficticia B"
+    }
+  ],
+  "blocks": [
+    {
+      "subject_code": "MAT101",
+      "group": "A",
+      "weekday": 1,
+      "start_minute": 480,
+      "end_minute": 570,
+      "room": "X101"
+    },
+    {
+      "subject_code": "MAT102",
+      "group": "B",
+      "weekday": 2,
+      "start_minute": 600,
+      "end_minute": 690,
+      "room": "X102"
+    }
+  ]
+}

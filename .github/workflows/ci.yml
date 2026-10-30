@@ -1,0 +1,22 @@
+name: flutter-ci
+on:
+  pull_request:
+  push:
+    branches: [MASTER]
+jobs:
+  analyze-test-build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate web runner on initial scaffold
+        run: flutter create --platforms=web --project-name dabe_student_planner .
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build web
