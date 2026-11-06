@@ -1,5 +1,7 @@
 # 05 — Handoff del equipo CampusFlow (2 desarrolladoras)
 
+> **Plan vigente de implementación:** [10_BACKLOG_DEPENDENCIES.md](10_BACKLOG_DEPENDENCIES.md). Allí están las tareas técnicas vinculadas a las historias y sus dependencias; úsalo antes de elegir el siguiente Issue. Los Issues #19 y #2 ya están completados.
+
 ## Decisiones de liderazgo
 La líder técnica decide el alcance, arquitectura y criterios de aceptación. Ambas programan con agentes de IA; cada una revisa y es responsable del código que integra. La compañera **no hace frontend**.
 
