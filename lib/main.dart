@@ -1,19 +1,70 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'data/supabase_auth_repository.dart';
+import 'domain/auth_repository.dart';
+import 'features/auth/auth_gate.dart';
 
-void main() {
-  runApp(const StudentPlannerApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  const url = String.fromEnvironment('SUPABASE_URL');
+  const key = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+  if (url.isEmpty || key.isEmpty || !key.startsWith('sb_publishable_')) {
+    runApp(
+      const _StartupMessage(
+        'Aplicación sin configurar. Contacta al equipo de CampusFlow.',
+      ),
+    );
+    return;
+  }
+  try {
+    await Supabase.initialize(url: url, publishableKey: key, debug: false);
+    runApp(
+      StudentPlannerApp(
+        repository: SupabaseAuthRepository(Supabase.instance.client),
+      ),
+    );
+  } catch (_) {
+    runApp(
+      const _StartupMessage(
+        'No se pudo iniciar CampusFlow. Recarga la página para intentar de nuevo.',
+      ),
+    );
+  }
+}
+
+class _StartupMessage extends StatelessWidget {
+  final String message;
+  const _StartupMessage(this.message);
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(message),
+            ),
+          ),
+        ),
+      );
 }
 
 class StudentPlannerApp extends StatelessWidget {
-  const StudentPlannerApp({super.key});
+  final AuthRepository repository;
+  const StudentPlannerApp({super.key, required this.repository});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'DABE · Organizador universitario',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(useMaterial3: true, colorSchemeSeed: const Color(0xFF2563EB)),
-      home: const StarterHome(),
+      theme: ThemeData(
+        useMaterial3: true,
+        colorSchemeSeed: const Color(0xFF2563EB),
+      ),
+      home: AuthGate(
+        repository: repository,
+        signedInBuilder: (_) => const StarterHome(),
+      ),
     );
   }
 }
@@ -47,7 +98,10 @@ class _StarterHomeState extends State<StarterHome> {
             children: [
               const Chip(label: Text('ESQUELETO · No es el MVP funcional')),
               const SizedBox(height: 12),
-              Text(_labels[selectedIndex], style: Theme.of(context).textTheme.headlineMedium),
+              Text(
+                _labels[selectedIndex],
+                style: Theme.of(context).textTheme.headlineMedium,
+              ),
               const SizedBox(height: 12),
               Text(_messages[selectedIndex]),
               const SizedBox(height: 20),
@@ -55,7 +109,7 @@ class _StarterHomeState extends State<StarterHome> {
                 child: Padding(
                   padding: EdgeInsets.all(16),
                   child: Text(
-                    'Estado inicial: UI mínima. Supabase, importador PDF, persistencia y recomendaciones aún no están conectados. Ver README y docs/05_HANDOFF.md.',
+                    'Tu sesión está activa. La importación de horarios, las tareas y las recomendaciones estarán disponibles en próximas entregas.',
                   ),
                 ),
               ),
@@ -69,7 +123,10 @@ class _StarterHomeState extends State<StarterHome> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.today_outlined), label: 'Hoy'),
           NavigationDestination(icon: Icon(Icons.checklist), label: 'Tareas'),
-          NavigationDestination(icon: Icon(Icons.calendar_month_outlined), label: 'Horario'),
+          NavigationDestination(
+            icon: Icon(Icons.calendar_month_outlined),
+            label: 'Horario',
+          ),
         ],
       ),
     );

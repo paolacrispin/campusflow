@@ -68,3 +68,11 @@ El método es **atómico** y solo se llama luego de confirmación. Todavía no e
 
 ## Ejemplo de fixture
 `fixtures/synthetic_schedule.json` es **sintético**. Los PDFs reales permanecen fuera de Git y se usan solo localmente tras anonimizar si se comparten.
+
+## Autenticación (HU-01)
+
+`lib/domain/auth_repository.dart` define `AuthUser(id)` y `AuthRepository`: `currentUser`, `userChanges`, `signIn`, `signUp` y `signOut`. `signUp` devuelve true cuando hay que confirmar el correo; un usuario sin sesión no abre la agenda. `AuthFailure` solo transporta mensajes seguros para la UI.
+
+El adaptador Supabase vive en `lib/data`, y `AuthGate`/`AuthScreen` en `lib/features/auth`. El SDK guarda y renueva la sesión; el dominio no recibe tokens. Sesiones expiradas no abren la vista protegida. Ante un error del stream se consulta de nuevo `currentUser`: un error de enlace de confirmación no oculta una sesión vigente, mientras que una sesión ausente o expirada sí retira la vista. El cambio de id recrea el árbol privado para descartar estado del usuario anterior.
+
+Las políticas RLS existentes siguen siendo la autoridad de acceso a datos, sin filtros de UI como sustituto. No se crean perfiles ni preferencias implícitas al registrarse. Los futuros repositorios académicos deben usar el cliente autenticado y respetar las políticas existentes.
