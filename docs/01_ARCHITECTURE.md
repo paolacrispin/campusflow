@@ -55,4 +55,4 @@ PDF original y datos personales se mantienen localmente; solo se almacenan campo
 En v0 se muestran diferencias antes de guardar. Guardado de lote será transaccional; no borrar bloques manuales ni hacer importación silenciosa. El esquema actual habilita `import_batch_id`, pero la RPC de reemplazo transaccional aún **no está implementada**.
 
 ## No implementado en el esqueleto
-En este paquete el `main.dart` es una pantalla de arranque, y `domain` implementa una primera heurística de prueba. **No hay integración real Supabase ni parser Flutter**, por diseño: son historias de implementación.
+En este paquete el `main.dart` es una pantalla de arranque, y `domain` implementa una primera heurística de prueba. HU-01 incorpora Supabase Auth y protege la pantalla de arranque. Los repositorios académicos y el parser PDF siguen pendientes de sus historias.

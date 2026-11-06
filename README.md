@@ -1,6 +1,6 @@
 # DABE Student Planner — MVP universitario
 
-**Estado:** repositorio de arranque, **NO es un MVP implementado**. Aplicación Flutter Web esquelética, motor de dominio inicial, pruebas de ejemplo y base SQL propuesta. Faltan importador PDF, integración Supabase, CRUD, UI final, piloto y despliegue.
+**Estado:** repositorio de arranque, **NO es un MVP implementado**. Aplicación Flutter Web esquelética, motor de dominio inicial, pruebas de ejemplo y base SQL propuesta. HU-01 incorpora registro e inicio de sesión con Supabase Auth. Faltan importador PDF, persistencia académica, CRUD, UI final, piloto y despliegue.
 
 ## Objetivo del producto
 Estudiantes universitarios importan horarios PDF de UPSA, registran pendientes y reciben una recomendación explicable para avanzar una tarea dentro de un espacio realista disponible. MVP para validar con personas reales en 2–4 semanas, equipo de dos desarrolladoras.
@@ -72,13 +72,26 @@ prompts/                    Tareas iniciales de agentes
 .github/workflows/ci.yml    Analizar, testear y compilar Flutter Web
 ```
 
-## Configuración Supabase (cuando se implemente HU-01)
-1. Crear proyecto de **desarrollo** en https://supabase.com/dashboard.
-2. Revisar `supabase/migrations/202610300001_initial.sql` y ejecutar en SQL Editor de desarrollo, o integrar con migraciones CLI.
-3. Agregar `supabase_flutter` mediante `flutter pub add supabase_flutter` cuando se vaya a implementar el módulo auth/repositorio.
-4. Copiar `config.example.json` a `config.local.json` (ignorado por Git), sustituir la URL y la **clave publicable**, y ejecutar `flutter run -d chrome --dart-define-from-file=config.local.json` cuando se conecte Supabase. **Esto no es un mecanismo para ocultar secretos en Web:** dichos valores se incorporan al cliente; jamás usar `service_role` ni secretos.
-5. Tras `flutter pub get` en la máquina de desarrollo, actualizar y versionar `pubspec.lock` cuando se cambien dependencias; usar `--enforce-lockfile` para verificar un clon.
-6. Verificar RLS con dos cuentas distintas y revisar políticas antes de abrir el piloto.
+## Configuración Supabase (HU-01)
+
+La app requiere un proyecto Supabase de **desarrollo**; sin configuración muestra un aviso y no permite entrar a la agenda.
+
+1. Crear el proyecto de desarrollo y habilitar Email/Password en Auth. Mantener la confirmación de correo activada.
+2. Configurar Site URL y Redirect URLs de Auth con el origen local, por ejemplo `http://localhost:8080/`. Para otro entorno, configurar su URL HTTPS explícita.
+3. Revisar y aplicar `supabase/migrations/202610300001_initial.sql` únicamente en una base nueva de desarrollo. Esta historia no aplica migraciones remotas.
+4. Copiar `config.example.json` a `config.local.json` (ignorado por Git) y sustituir `SUPABASE_URL` y `SUPABASE_PUBLISHABLE_KEY`. Se acepta la clave `sb_publishable_...`; no usar claves secretas ni `service_role`. Estos valores se incorporan al cliente web.
+5. Ejecutar:
+
+```bash
+flutter run -d web-server --web-hostname 0.0.0.0 --web-port 8080 --dart-define-from-file=config.local.json
+# Abrir http://localhost:8080
+```
+
+Crear una cuenta, confirmar el correo y luego ingresar. La sesión se conserva al recargar en el mismo navegador y origen. «Cerrar sesión» elimina la sesión local; en equipos compartidos se debe salir al terminar. Si Auth tiene desactivada la confirmación, una sesión devuelta al registrarse abre la app directamente.
+
+Para compilar con la configuración de desarrollo: `flutter build web --dart-define-from-file=config.local.json`. El build de CI comprueba compilación sin credenciales y muestra el aviso de configuración si se sirve tal cual.
+
+Pruebas: `flutter test` incluye validaciones de UI y persistencia del SDK con HTTP/almacenamiento simulados. `python3 scripts/test_rls.py` requiere Docker y prueba CRUD propio, denegación cruzada y denegación anónima de las ocho tablas en un contenedor PostgreSQL desechable, sin conectarse a Supabase. Ver [`docs/10_AUTH_VALIDATION.md`](docs/10_AUTH_VALIDATION.md) para evidencia y validación pendiente en desarrollo.
 
 ## Reglas de colaboración
 - Ramas cortas `feat/hu-xx-descripcion`, `fix/...` y pull requests a `main`.
