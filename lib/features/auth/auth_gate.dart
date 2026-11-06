@@ -28,8 +28,9 @@ class _AuthGateState extends State<AuthGate> {
         if (mounted) setState(() => _user = user);
       },
       onError: (Object error) {
-        // Fail closed on a failed refresh. Never keep private views on screen.
-        if (mounted) setState(() => _user = null);
+        // Callback and request errors do not necessarily invalidate a session.
+        // The repository only exposes a current user for a non-expired session.
+        if (mounted) setState(() => _user = widget.repository.currentUser);
       },
     );
   }

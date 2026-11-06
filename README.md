@@ -91,7 +91,7 @@ Crear una cuenta, confirmar el correo y luego ingresar. La sesión se conserva a
 
 Para compilar con la configuración de desarrollo: `flutter build web --dart-define-from-file=config.local.json`. El build de CI comprueba compilación sin credenciales y muestra el aviso de configuración si se sirve tal cual.
 
-Pruebas: `flutter test` incluye validaciones de UI y persistencia del SDK con HTTP/almacenamiento simulados. `python3 scripts/test_rls.py` requiere Docker y prueba CRUD propio, denegación cruzada y denegación anónima de las ocho tablas en un contenedor PostgreSQL desechable, sin conectarse a Supabase. Ver [`docs/10_AUTH_VALIDATION.md`](docs/10_AUTH_VALIDATION.md) para evidencia y validación pendiente en desarrollo.
+Pruebas: `flutter test` incluye validaciones de UI y persistencia del SDK con HTTP/almacenamiento simulados. `python3 scripts/test_rls.py` requiere Docker y prueba CRUD propio, denegación cruzada y denegación anónima de las ocho tablas en un contenedor PostgreSQL desechable, sin conectarse a Supabase. `scripts/test_auth_reload.cjs` agrega una regresión de navegador para recarga, enlace de confirmación inválido, cierre y renovación de sesión con datos sintéticos; requiere Node/Playwright en el entorno de pruebas. Ver [`docs/10_AUTH_VALIDATION.md`](docs/10_AUTH_VALIDATION.md) para comandos, evidencia y límites.
 
 ## Reglas de colaboración
 - Ramas cortas `feat/hu-xx-descripcion`, `fix/...` y pull requests a `main`.

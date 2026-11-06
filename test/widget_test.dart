@@ -94,7 +94,21 @@ void main() {
     final auth = FakeAuth(const AuthUser('restored'));
     await mount(tester, auth);
     expect(find.text('DABE · Student Planner'), findsOneWidget);
+    auth.user = null;
     auth.changes.addError(Exception('synthetic'));
+    await tester.pumpAndSettle();
+    expect(find.text('Inicia sesión'), findsOneWidget);
+  });
+  testWidgets('error de enlace de confirmación no oculta una sesión válida',
+      (tester) async {
+    final auth = FakeAuth(const AuthUser('restored'));
+    await mount(tester, auth);
+    expect(find.text('DABE · Student Planner'), findsOneWidget);
+    auth.changes.addError(Exception('synthetic consumed callback'));
+    await tester.pumpAndSettle();
+    expect(find.text('DABE · Student Planner'), findsOneWidget);
+    expect(find.text('Inicia sesión'), findsNothing);
+    await tester.tap(find.text('Cerrar sesión'));
     await tester.pumpAndSettle();
     expect(find.text('Inicia sesión'), findsOneWidget);
   });
