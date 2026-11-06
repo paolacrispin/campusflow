@@ -13,23 +13,40 @@ Estudiantes universitarios importan horarios PDF de UPSA, registran pendientes y
 - Pruebas con archivos locales; **no subir PDFs reales ni datos personales** al repositorio.
 - Recomendaciones bajo demanda; sin notificaciones, IA generativa ni integración universitaria en el MVP.
 
-## Primer arranque (Flutter SDK instalado)
+## Primer arranque reproducible
+
+Requisitos: Git, Flutter **3.47.0 stable** (incluye Dart; version fijada en `.flutter-version`, utilizada tambien por CI) y Chrome o Edge para abrir la app. En Linux/WSL se necesita tambien Python 3 para el script de verificacion. Instala el SDK desde el [archivo oficial de Flutter](https://docs.flutter.dev/install/archive) y agrega su carpeta `bin` al `PATH`. Si el archivo de descarga no esta disponible, instala la etiqueta oficial (este es tambien el metodo de CI):
 
 ```bash
-# Descarga/descomprime el ZIP y entra en esta carpeta
+git clone --depth 1 --branch 3.47.0 https://github.com/flutter/flutter.git ../flutter-sdk
+export PATH="$(cd ../flutter-sdk/bin && pwd):$PATH"
 flutter --version
-flutter create --platforms=web --project-name dabe_student_planner .
-flutter pub get
-flutter test
+```
+
+
+```bash
+git clone git@github.com:paolacrispin/campusflow.git
+cd campusflow
+flutter --version
+flutter pub get --enforce-lockfile
 flutter analyze
+flutter test
+flutter build web
 flutter run -d chrome
 ```
 
-En Windows PowerShell, los mismos comandos funcionan (Chrome/Edge instalados). `flutter create` genera la carpeta `web/` que aquí no se incluye porque no hay SDK Flutter en el entorno donde se preparó este paquete. Revisa los archivos generados antes del primer commit.
+El nombre del paquete Dart sigue siendo `dabe_student_planner` para conservar los imports existentes. **No ejecutar `flutter create` en un clon normal**: `web/`, `.metadata` y `pubspec.lock` ya estan versionados.
 
-Alternativa: `scripts/bootstrap.sh` en Linux/WSL o `scripts/bootstrap.ps1` en PowerShell.
+En WSL sin Chrome para Linux, inicia el servidor y abre la URL desde el navegador de Windows:
 
-**Este paquete no fue compilado ni ejecutado con Flutter**, porque el SDK no estaba instalado en el entorno de preparación. Los tests y CI se ejecutan al instalar el SDK o publicar el repositorio.
+```bash
+flutter run -d web-server --web-hostname 0.0.0.0 --web-port 8080
+# Abrir http://localhost:8080 en Windows
+```
+
+Para ejecutar todas las verificaciones: `bash scripts/bootstrap.sh` en Linux/WSL o `./scripts/bootstrap.ps1` en PowerShell con Flutter para Windows. Ambos scripts se pueden invocar desde cualquier carpeta y comprueban la version del SDK.
+
+La compilacion se genera en `build/web/` (ignorado por Git). CI ejecuta los mismos checks en PR hacia `main` y pushes a `main`, sin regenerar el proyecto; conserva el build como artefacto `campusflow-web` durante 7 dias. No despliega la aplicacion.
 
 ## Documentos para las dos desarrolladoras
 1. [`docs/00_MVP_SCOPE.md`](docs/00_MVP_SCOPE.md): funcionalidades, exclusiones, criterios de éxito.
@@ -60,11 +77,11 @@ prompts/                    Tareas iniciales de agentes
 2. Revisar `supabase/migrations/202610300001_initial.sql` y ejecutar en SQL Editor de desarrollo, o integrar con migraciones CLI.
 3. Agregar `supabase_flutter` mediante `flutter pub add supabase_flutter` cuando se vaya a implementar el módulo auth/repositorio.
 4. Copiar `config.example.json` a `config.local.json` (ignorado por Git), sustituir la URL y la **clave publicable**, y ejecutar `flutter run -d chrome --dart-define-from-file=config.local.json` cuando se conecte Supabase. **Esto no es un mecanismo para ocultar secretos en Web:** dichos valores se incorporan al cliente; jamás usar `service_role` ni secretos.
-5. Tras `flutter pub get` en la máquina de desarrollo, incluir `pubspec.lock` en el primer commit para reproducibilidad.
+5. Tras `flutter pub get` en la máquina de desarrollo, actualizar y versionar `pubspec.lock` cuando se cambien dependencias; usar `--enforce-lockfile` para verificar un clon.
 6. Verificar RLS con dos cuentas distintas y revisar políticas antes de abrir el piloto.
 
 ## Reglas de colaboración
-- Ramas cortas `feat/hu-xx-descripcion`, `fix/...` y pull requests a `MASTER`.
+- Ramas cortas `feat/hu-xx-descripcion`, `fix/...` y pull requests a `main`.
 - 1 historia → 1 contrato + criterios de aceptación + tests + PR.
 - Nunca permitir a los agentes cambiar stack, esquema o contratos sin ADR aprobado por la líder.
 - Integrar al menos dos veces por semana; ambas revisan los PR, líder resuelve cambios arquitectónicos.

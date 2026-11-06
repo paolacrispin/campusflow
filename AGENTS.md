@@ -12,7 +12,7 @@ Lee `docs/00_MVP_SCOPE.md`, `docs/01_ARCHITECTURE.md` y `docs/02_DATA_CONTRACTS.
 6. Respetar carpetas asignadas; cambios a modelos, SQL, contratos, dependencias o CI requieren revisión de la líder.
 7. Al terminar, listar pruebas ejecutadas realmente, resultados, archivos cambiados, límites y riesgos. No inventar pruebas.
 8. Ante requisitos incompletos, implementar lo mínimo reversible y marcar TODO explícito; no suponer la vigencia semestral o las preferencias personales del usuario.
-9. Una rama por historia `feat/hu-xx-...`, PR a MASTER; PR debe pasar `flutter analyze`, `flutter test` y `flutter build web`.
+9. Una rama por historia `feat/hu-xx-...`, PR a main; PR debe pasar `flutter analyze`, `flutter test` y `flutter build web`.
 10. No asumir que `pdfrx` funcionará hasta verificar API y versiones reales en Flutter Web con PDF de prueba.
 
 ## Orden al empezar una historia
