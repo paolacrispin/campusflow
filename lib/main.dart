@@ -3,30 +3,28 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data/supabase_auth_repository.dart';
 import 'domain/auth_repository.dart';
 import 'features/auth/auth_gate.dart';
+import 'features/schedule/schedule_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  const url = String.fromEnvironment('SUPABASE_URL');
-  const key = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
-  if (url.isEmpty || key.isEmpty || !key.startsWith('sb_publishable_')) {
-    runApp(
-      const _StartupMessage(
-        'Aplicación sin configurar. Contacta al equipo de CampusFlow.',
-      ),
-    );
-    return;
-  }
+
+  const url = 'https://vwtomopwiwgfbpoufhtg.supabase.co';
+  const key = 'sb_publishable_MgrX8nrbXiNYelp1GLZQ4Q_PpHCIkNn';
+
   try {
-    await Supabase.initialize(url: url, publishableKey: key, debug: false);
+    await Supabase.initialize(
+      url: url,
+      publishableKey: key,
+    );
     runApp(
       StudentPlannerApp(
         repository: SupabaseAuthRepository(Supabase.instance.client),
       ),
     );
-  } catch (_) {
+  } catch (e) {
     runApp(
       const _StartupMessage(
-        'No se pudo iniciar CampusFlow. Recarga la página para intentar de nuevo.',
+        'No se pudo iniciar CampusFlow. Recarga la página para reintentar.',
       ),
     );
   }
@@ -35,6 +33,7 @@ Future<void> main() async {
 class _StartupMessage extends StatelessWidget {
   final String message;
   const _StartupMessage(this.message);
+
   @override
   Widget build(BuildContext context) => MaterialApp(
         home: Scaffold(
@@ -90,33 +89,35 @@ class _StarterHomeState extends State<StarterHome> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('DABE · Student Planner')),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 580),
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              const Chip(label: Text('ESQUELETO · No es el MVP funcional')),
-              const SizedBox(height: 12),
-              Text(
-                _labels[selectedIndex],
-                style: Theme.of(context).textTheme.headlineMedium,
-              ),
-              const SizedBox(height: 12),
-              Text(_messages[selectedIndex]),
-              const SizedBox(height: 20),
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text(
-                    'Tu sesión está activa. La importación de horarios, las tareas y las recomendaciones estarán disponibles en próximas entregas.',
-                  ),
+      body: selectedIndex == 2
+          ? const ScheduleScreen()
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 580),
+                child: ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    const Chip(label: Text('ESQUELETO · No es el MVP funcional')),
+                    const SizedBox(height: 12),
+                    Text(
+                      _labels[selectedIndex],
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(_messages[selectedIndex]),
+                    const SizedBox(height: 20),
+                    const Card(
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text(
+                          'Tu sesión está activa. Puedes gestionar tus asignaturas e importar tu horario en la pestaña Horario.',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
+            ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
         onDestinationSelected: (index) => setState(() => selectedIndex = index),
