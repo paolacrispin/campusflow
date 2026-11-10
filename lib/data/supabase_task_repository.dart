@@ -30,12 +30,10 @@ class SupabaseTaskRepository implements TaskRepository {
 
     final payload = task.toMap();
     payload['user_id'] = user.id;
+    payload['due_at'] = task.dueAt.toUtc().toIso8601String();
 
-    final response = await _client
-        .from('tasks')
-        .insert(payload)
-        .select()
-        .single();
+    final response =
+        await _client.from('tasks').insert(payload).select().single();
 
     return TaskItem.fromMap(response);
   }
@@ -48,17 +46,19 @@ class SupabaseTaskRepository implements TaskRepository {
     final payload = task.toMap();
     payload.remove('id');
     payload['user_id'] = user.id;
+    payload['subject_id'] = task.subjectId;
+    payload['due_at'] = task.dueAt.toUtc().toIso8601String();
     payload['updated_at'] = DateTime.now().toIso8601String();
 
-    final response = await _client
+    final rows = await _client
         .from('tasks')
         .update(payload)
         .eq('id', task.id)
         .eq('user_id', user.id)
-        .select()
-        .single();
+        .select();
+    if (rows.isEmpty) throw StateError('Task not found or unavailable');
 
-    return TaskItem.fromMap(response);
+    return TaskItem.fromMap(rows.single);
   }
 
   @override
@@ -66,14 +66,16 @@ class SupabaseTaskRepository implements TaskRepository {
     final user = _client.auth.currentUser;
     if (user == null) throw Exception('Usuario no autenticado.');
 
-    await _client
+    final updated = await _client
         .from('tasks')
         .update({
           'status': isCompleted ? 'done' : 'pending',
           'updated_at': DateTime.now().toIso8601String(),
         })
         .eq('id', taskId)
-        .eq('user_id', user.id);
+        .eq('user_id', user.id)
+        .select('id');
+    if (updated.isEmpty) throw StateError('Task not found or unavailable');
   }
 
   @override
@@ -81,10 +83,12 @@ class SupabaseTaskRepository implements TaskRepository {
     final user = _client.auth.currentUser;
     if (user == null) throw Exception('Usuario no autenticado.');
 
-    await _client
+    final deleted = await _client
         .from('tasks')
         .delete()
         .eq('id', taskId)
-        .eq('user_id', user.id);
+        .eq('user_id', user.id)
+        .select('id');
+    if (deleted.isEmpty) throw StateError('Task not found or unavailable');
   }
 }
