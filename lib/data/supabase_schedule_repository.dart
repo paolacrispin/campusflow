@@ -21,12 +21,15 @@ class SupabaseScheduleRepository {
 
       final data = await _client
           .from('subjects')
-          .upsert({
-            'user_id': user.id,
-            'course_code': s.courseCode,
-            'group_code': s.groupCode,
-            'name': s.name,
-          }, onConflict: 'user_id,course_code,group_code')
+          .upsert(
+            {
+              'user_id': user.id,
+              'course_code': s.courseCode,
+              'group_code': s.groupCode,
+              'name': s.name,
+            },
+            onConflict: 'user_id,course_code,group_code',
+          )
           .select('id')
           .single();
 
@@ -91,7 +94,9 @@ class SupabaseScheduleRepository {
 
     final response = await _client
         .from('schedule_blocks')
-        .select('*, subjects!schedule_blocks_subject_id_fkey(name, course_code, group_code)')
+        .select(
+          '*, subjects!schedule_blocks_subject_id_fkey(name, course_code, group_code)',
+        )
         .eq('user_id', user.id)
         .order('weekday')
         .order('start_minute');
