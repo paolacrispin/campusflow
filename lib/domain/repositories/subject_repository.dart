@@ -8,6 +8,14 @@ class SubjectInUse implements Exception {
   const SubjectInUse();
 }
 
+class SubjectAccessDenied implements Exception {
+  const SubjectAccessDenied();
+}
+
+class SubjectFailure implements Exception {
+  const SubjectFailure();
+}
+
 abstract interface class SubjectRepository {
   Future<List<Subject>> getSubjects();
   Future<Subject> createSubject(Subject subject);

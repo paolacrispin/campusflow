@@ -56,6 +56,9 @@ class SubjectsController extends ChangeNotifier {
     } on SubjectInUse {
       error = 'Esta materia tiene tareas o bloques de horario vinculados.';
       return false;
+    } on SubjectAccessDenied {
+      error = 'No tienes permiso para modificar esta materia.';
+      return false;
     } catch (_) {
       error = 'No se pudo guardar el cambio. Intenta de nuevo.';
       return false;

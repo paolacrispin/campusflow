@@ -1,23 +1,33 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data/supabase_auth_repository.dart';
+import 'data/supabase_task_repository.dart';
+import 'data/supabase_subject_repository.dart';
 import 'app_shell.dart';
 import 'features/schedule/schedule_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  const url = 'https://vwtomopwiwgfbpoufhtg.supabase.co';
-  const key = 'sb_publishable_MgrX8nrbXiNYelp1GLZQ4Q_PpHCIkNn';
+  const url = String.fromEnvironment('SUPABASE_URL');
+  const key = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+
+  if (url.isEmpty || key.isEmpty) {
+    runApp(const _StartupMessage('Falta la configuración de CampusFlow.'));
+    return;
+  }
 
   try {
     await Supabase.initialize(
       url: url,
       publishableKey: key,
     );
+    final client = Supabase.instance.client;
     runApp(
       StudentPlannerApp(
-        repository: SupabaseAuthRepository(Supabase.instance.client),
+        repository: SupabaseAuthRepository(client),
+        taskRepositoryFactory: (_) => SupabaseTaskRepository(client),
+        subjectRepositoryFactory: (_, __) => SupabaseSubjectRepository(client),
         scheduleBuilder: (_) => const ScheduleScreen(),
       ),
     );

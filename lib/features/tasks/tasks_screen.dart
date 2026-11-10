@@ -399,6 +399,7 @@ class _TaskFormDialogState extends State<TaskFormDialog> {
                         : (value) => setState(() => _priority = value!),
                   ),
                   DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: widget.subjects.any((s) => s.id == _subjectId)
                         ? _subjectId
                         : null,
@@ -414,6 +415,8 @@ class _TaskFormDialogState extends State<TaskFormDialog> {
                           value: subject.id,
                           child: Text(
                             '${subject.courseCode} · ${subject.groupCode} · ${subject.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ),
