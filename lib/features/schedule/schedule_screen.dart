@@ -1,6 +1,4 @@
-// ignore_for_file: avoid_web_libraries_in_flutter
-import 'dart:html' as html;
-import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../data/supabase_schedule_repository.dart';
@@ -42,33 +40,24 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     }
   }
 
-  void _pickAndParsePdf() {
-    final uploadInput = html.FileUploadInputElement()..accept = '.pdf';
-    uploadInput.click();
-
-    uploadInput.onChange.listen((e) {
-      final files = uploadInput.files;
-      if (files == null || files.isEmpty) return;
-
-      final reader = html.FileReader();
-      reader.readAsArrayBuffer(files[0]);
-
-      reader.onLoadEnd.listen((e) {
-        final bytes = Uint8List.fromList(reader.result as List<int>);
-        try {
-          final parsed = UpsaPdfParser.parsePdfBytes(bytes);
-          setState(() {
-            _draftResult = parsed;
-          });
-        } catch (err) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Error al procesar el PDF: $err')),
-            );
-          }
-        }
-      });
-    });
+  Future<void> _pickAndParsePdf() async {
+    try {
+      final selection = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: ['pdf'],
+      );
+      if (selection == null) return;
+      final bytes = await selection.readAsBytes();
+      if (!mounted) return;
+      final parsed = UpsaPdfParser.parsePdfBytes(bytes);
+      setState(() => _draftResult = parsed);
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error al procesar el PDF: $err')),
+        );
+      }
+    }
   }
 
   Future<void> _confirmSave() async {
@@ -80,7 +69,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       await _loadCurrentSchedule();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Horario guardado en Supabase exitosamente')),
+          const SnackBar(
+            content: Text('Horario guardado en Supabase exitosamente'),
+          ),
         );
       }
     } catch (e) {
@@ -198,7 +189,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                     itemCount: _savedBlocks.length,
                     itemBuilder: (context, index) {
                       final block = _savedBlocks[index] as Map<String, dynamic>;
-                      final subject = block['subjects'] as Map<String, dynamic>?;
+                      final subject =
+                          block['subjects'] as Map<String, dynamic>?;
                       const dayNames = [
                         '',
                         'Lunes',
