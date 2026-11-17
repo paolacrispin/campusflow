@@ -76,3 +76,18 @@ El método es **atómico** y solo se llama luego de confirmación. Todavía no e
 El adaptador Supabase vive en `lib/data`, y `AuthGate`/`AuthScreen` en `lib/features/auth`. El SDK guarda y renueva la sesión; el dominio no recibe tokens. Sesiones expiradas no abren la vista protegida. Ante un error del stream se consulta de nuevo `currentUser`: un error de enlace de confirmación no oculta una sesión vigente, mientras que una sesión ausente o expirada sí retira la vista. El cambio de id recrea el árbol privado para descartar estado del usuario anterior.
 
 Las políticas RLS existentes siguen siendo la autoridad de acceso a datos, sin filtros de UI como sustituto. No se crean perfiles ni preferencias implícitas al registrarse. Los futuros repositorios académicos deben usar el cliente autenticado y respetar las políticas existentes.
+
+## Persistencia de horario importado (HU-04) — propuesta pendiente de revisión de la líder
+
+- **Dominio** (`lib/domain/schedule_import.dart`): `ImportedSubject(code, group, name, instructor?)`, `ImportedBlock(code, group, weekday, startMinute, endMinute, room?, pageNumber?)`, `ScheduleRepository` con la firma de arriba (`applyConfirmedImport` → `Future<void>`, `listForWeek`). `normalizeConfirmedImport` recorta textos, valida y quita bloques idénticos; lanza `InvalidImportException` sin tocar la red.
+- **Adaptador** (`lib/data/supabase_schedule_repository.dart`): una única llamada a la RPC `apply_confirmed_import` = una transacción Postgres. Sin sesión → `StateError`.
+- **Caso de uso** (`lib/features/schedule/confirm_import_use_case.dart`): `ConfirmImportUseCase(repo)(confirmed: ImportReviewResult, validFrom, validUntil)`. Solo acepta lo que devuelve `ImportReviewController.buildResult()` tras confirmar.
+- **RPC** (`supabase/migrations/202611170001_apply_confirmed_import.sql`), `security invoker` (RLS aplica):
+  1. Upsert de materias por `(user_id, course_code, group_code)`; actualiza nombre/docente.
+  2. Borra solo bloques `source='pdf_upsa'` del usuario cuya vigencia **se cruza** con `[validFrom, validUntil]`.
+  3. Inserta los bloques sin duplicados; **omite** los que ya existen como bloque `manual` idéntico (misma materia, día, horas y vigencia cruzada).
+  4. Nunca borra ni modifica bloques `manual`. Materias que ya no vienen en el PDF no se borran (pueden tener bloques manuales/tareas).
+  5. Serializa importaciones concurrentes del mismo usuario (`pg_advisory_xact_lock`). Límites: 1–50 materias, ≤200 bloques.
+- **Vigencia:** la indica el estudiante en la UI. TODO(líder): pantalla que la solicite antes de confirmar.
+- **Pruebas:** `test/schedule_import_test.dart` (unitarias), `test/save_schedule_test.dart` (integración real con dos usuarios; se salta sin variables de entorno), `supabase/tests/hu04_apply_confirmed_import.sql` (RLS e idempotencia en SQL Editor, termina en `ROLLBACK`).
+- **Decisiones a confirmar por la líder:** (a) criterio "vigencia cruzada" para reemplazar; (b) omitir PDF idéntico a manual; (c) `ScheduleBlock.subjectCode` no lleva grupo (bloques manuales sin materia → `''`).
