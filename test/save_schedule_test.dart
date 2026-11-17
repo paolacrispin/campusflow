@@ -48,9 +48,15 @@ const _blocks = [
   ImportedBlock(code: 'ZZT202', group: 'B', weekday: 2, startMinute: 600, endMinute: 690, room: 'S-2'),
 ];
 
+/// Acepta la URL base o la copiada del endpoint REST (".../rest/v1/").
+String _baseUrl() => _env['SUPABASE_URL']!
+    .trim()
+    .replaceFirst(RegExp(r'/rest/v1/?$'), '')
+    .replaceFirst(RegExp(r'/+$'), '');
+
 Future<SupabaseClient> _signIn(String prefix) async {
   final c = SupabaseClient(
-    _env['SUPABASE_URL']!,
+    _baseUrl(),
     _env['SUPABASE_ANON_KEY']!,
     authOptions: const AuthClientOptions(autoRefreshToken: false),
   );
@@ -87,6 +93,7 @@ void main() {
   late SupabaseClient b;
   late SupabaseScheduleRepository repoA;
   late SupabaseScheduleRepository repoB;
+  var ready = false; // true solo si ambos inicios de sesión funcionaron.
 
   Future<void> importA() => repoA.applyConfirmedImport(
         validFrom: _from,
@@ -104,10 +111,11 @@ void main() {
     repoB = SupabaseScheduleRepository(b);
     await _cleanup(a);
     await _cleanup(b);
+    ready = true;
   });
 
   tearDownAll(() async {
-    if (_missing.isNotEmpty) return;
+    if (_missing.isNotEmpty || !ready) return;
     await _cleanup(a);
     await _cleanup(b);
     await a.dispose();

@@ -136,5 +136,8 @@ do $$ begin
   raise notice 'HU04 OK: todas las comprobaciones pasaron';
 end $$;
 
+-- Si llegas a ver esta fila en "Results", TODAS las comprobaciones pasaron.
+select 'HU04 OK: todas las comprobaciones pasaron' as resultado;
+
 reset role;
 rollback;
