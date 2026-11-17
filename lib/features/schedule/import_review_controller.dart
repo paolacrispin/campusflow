@@ -24,14 +24,14 @@ class ImportReviewController extends ChangeNotifier {
   }
 
   /// Adaptador desde `UpsaPdfParser.parsePdfBytes(bytes)`.
-  /// Usa solo los campos que el parser ya expone:
+  /// Usa los campos que el parser expone:
   ///   subjects: courseCode, groupCode, name, instructor
   ///   blocks:   courseCode, groupCode, weekday, startMinute, endMinute, room
-  /// Si el parser agrega errores/advertencias normalizados, pásalos en
-  /// `parserIssues`.
+  ///   issues:   errores de formato y advertencias del lector de PDF
+  /// `parserIssues` reemplaza a `result.issues` si se pasa.
   factory ImportReviewController.fromParserResult(
     UpsaScheduleResult result, {
-    List<ReviewIssue> parserIssues = const [],
+    List<ReviewIssue>? parserIssues,
   }) {
     var uid = 0;
     final subjects = <EditableSubject>[];
@@ -59,7 +59,14 @@ class ImportReviewController extends ChangeNotifier {
     return ImportReviewController(
       subjects: subjects,
       blocks: blocks,
-      parserIssues: parserIssues,
+      parserIssues: parserIssues ??
+          [
+            for (final i in result.issues)
+              ReviewIssue(
+                i.isError ? IssueSeverity.error : IssueSeverity.warning,
+                i.toString(),
+              ),
+          ],
     );
   }
 

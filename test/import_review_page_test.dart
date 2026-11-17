@@ -1,6 +1,7 @@
 import 'package:dabe_student_planner/features/schedule/import_review_controller.dart';
 import 'package:dabe_student_planner/features/schedule/import_review_models.dart';
 import 'package:dabe_student_planner/features/schedule/import_review_page.dart';
+import 'package:dabe_student_planner/features/schedule/upsa_pdf_parser.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -185,6 +186,25 @@ void main() {
     await t.enterText(find.byKey(ValueKey('subject-name-$uid')), 'Materia Tres');
     await t.pump();
     expect(c.hasErrors, isFalse);
+    expect(_confirmEnabled(t), isTrue);
+  });
+
+  testWidgets('los avisos del lector de PDF se muestran en la revisión',
+      (t) async {
+    final parsed = UpsaPdfParser.parseText(
+      subjectLines: const ['AA100 - A', 'MATERIA UNO', 'A1B2C3D - Z', 'X'],
+      gridLines: const [
+        PositionedLine('AA100 A', 60),
+        PositionedLine('X101', 60),
+        PositionedLine('08:00 - 09:30', 60),
+      ],
+    );
+    final c = ImportReviewController.fromParserResult(parsed);
+    await _pump(t, c);
+
+    expect(find.text('Avisos del lector de PDF'), findsOneWidget);
+    expect(find.textContaining('Sigla con formato no reconocido'), findsOneWidget);
+    // Los avisos del parser se muestran pero no bloquean por sí solos.
     expect(_confirmEnabled(t), isTrue);
   });
 
