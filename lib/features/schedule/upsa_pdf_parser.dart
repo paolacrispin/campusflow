@@ -44,6 +44,11 @@ class UpsaScheduleResult {
 }
 
 class UpsaPdfParser {
+  /// Línea de la tabla de materias: SIGLA - GRUPO.
+  /// La sigla puede llevar letras al final (ej: HH111 - H, SI515PG - B).
+  static final siglaRegex =
+      RegExp(r'^([A-Z]{2,4}\d{3}[A-Z]{0,3})\s*-\s*([A-Z0-9]+)$');
+
   static int timeToMinutes(String time) {
     final parts = time.split(':');
     return int.parse(parts[0]) * 60 + int.parse(parts[1]);
@@ -61,9 +66,6 @@ class UpsaPdfParser {
         .map((l) => l.trim())
         .where((l) => l.isNotEmpty)
         .toList();
-
-    // Patrón para detectar el inicio de materia: SIGLA - GRUPO (ej: HH111 - H)
-    final siglaRegex = RegExp(r'^([A-Z]{2}\d{3})\s*-\s*([A-Z0-9]+)$');
 
     for (int i = 0; i < lines.length; i++) {
       final siglaMatch = siglaRegex.firstMatch(lines[i]);
