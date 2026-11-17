@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../lib/data/supabase_task_repository.dart';
 import '../lib/domain/models/task_item.dart';
+import 'support/supabase_test_env.dart';
 
 class InMemoryStorage extends GotrueAsyncStorage {
   final Map<String, String> _storage = {};
@@ -22,8 +23,8 @@ class InMemoryStorage extends GotrueAsyncStorage {
 
 void main() {
   test('CRUD de Tareas y verificación de aislamiento RLS con dos usuarios', () async {
-    const url = 'https://vwtomopwiwgfbpoufhtg.supabase.co';
-    const key = 'sb_publishable_MgrX8nrbXiNYelp1GLZQ4Q_PpHCIkNn';
+    final url = SupabaseTestEnv.url;
+    final key = SupabaseTestEnv.publishableKey;
 
     final clientA = SupabaseClient(
       url,
@@ -41,11 +42,12 @@ void main() {
       ),
     );
 
-    const emailUserA = 'dboutiervaca@gmail.com';
-    const passUserA = '2025111037';
+    // Cuentas de prueba desde variables de entorno (nunca en el código).
+    final emailUserA = SupabaseTestEnv.emailA;
+    final passUserA = SupabaseTestEnv.passwordA;
 
-    const emailUserB = 'a2025111037@estudiantes.upsa.edu.bo';
-    const passUserB = '2025111037';
+    final emailUserB = SupabaseTestEnv.emailB;
+    final passUserB = SupabaseTestEnv.passwordB;
 
     // 1. Iniciar sesión con Usuario A
     final authA = await clientA.auth.signInWithPassword(
@@ -101,5 +103,9 @@ void main() {
     await repoA.deleteTask(createdTask.id);
     final tasksAfterDelete = await repoA.getTasks();
     expect(tasksAfterDelete.any((t) => t.id == createdTask.id), isFalse);
-  });
+  }, skip: SupabaseTestEnv.skipUnless([
+    ...SupabaseTestEnv.base,
+    ...SupabaseTestEnv.userA,
+    ...SupabaseTestEnv.userB,
+  ]),);
 }

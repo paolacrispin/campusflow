@@ -3,25 +3,34 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../lib/data/supabase_schedule_repository.dart';
 import '../lib/features/schedule/upsa_pdf_parser.dart';
+import 'support/supabase_test_env.dart';
+
+const _pdfPath = 'fixtures/horario_test.pdf';
+
+Object _skip() {
+  final env = SupabaseTestEnv.skipUnless(
+    [...SupabaseTestEnv.base, ...SupabaseTestEnv.userA],
+  );
+  if (env != false) return env;
+  return File(_pdfPath).existsSync() ? false : 'PDF local no disponible';
+}
 
 void main() {
   test('Probar guardado de horario en Supabase', () async {
-    // Inicializar Supabase cliente
     final client = SupabaseClient(
-      'https://vwtomopwiwgfbpoufhtg.supabase.co',
-      'PEGA_AQUI_TU_PUBLISHABLE_O_ANON_KEY',
+      SupabaseTestEnv.url,
+      SupabaseTestEnv.publishableKey,
     );
 
-    // Iniciar sesión con la cuenta de prueba que registraste en la app
+    // Cuenta de prueba (desde variables de entorno, nunca en el código)
     final authResponse = await client.auth.signInWithPassword(
-      email: 'TU_CORREO_DE_PRUEBA',
-      password: 'TU_PASSWORD_DE_PRUEBA',
+      email: SupabaseTestEnv.emailA,
+      password: SupabaseTestEnv.passwordA,
     );
     expect(authResponse.user, isNotNull);
 
     // Parsear el PDF
-    final file = File('fixtures/horario_test.pdf');
-    final bytes = file.readAsBytesSync();
+    final bytes = File(_pdfPath).readAsBytesSync();
     final result = UpsaPdfParser.parsePdfBytes(bytes);
 
     // Guardar en Supabase
@@ -37,5 +46,5 @@ void main() {
 
     expect(subjects.isNotEmpty, isTrue);
     expect(blocks.isNotEmpty, isTrue);
-  });
+  }, skip: _skip(),);
 }
