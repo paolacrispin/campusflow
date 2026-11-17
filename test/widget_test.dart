@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:dabe_student_planner/main.dart';
+import 'package:dabe_student_planner/app_shell.dart';
 import 'package:dabe_student_planner/domain/auth_repository.dart';
+import 'package:dabe_student_planner/data/in_memory_task_repository.dart';
+import 'package:dabe_student_planner/domain/models/task_item.dart';
 
 class FakeAuth implements AuthRepository {
   final changes = StreamController<AuthUser?>.broadcast();
@@ -44,7 +46,12 @@ class FakeAuth implements AuthRepository {
 void main() {
   Future<void> mount(WidgetTester tester, FakeAuth auth) async {
     addTearDown(auth.changes.close);
-    await tester.pumpWidget(StudentPlannerApp(repository: auth));
+    await tester.pumpWidget(
+      StudentPlannerApp(
+        repository: auth,
+        scheduleBuilder: (_) => const SizedBox.shrink(),
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -81,12 +88,64 @@ void main() {
     await tester.tap(find.text('Cerrar sesión'));
     await tester.pumpAndSettle();
     expect(find.text('Inicia sesión'), findsOneWidget);
-    auth.changes.add(const AuthUser('user-b'));
+    auth.user = const AuthUser('user-b');
+    auth.changes.add(auth.user);
     await tester.pumpAndSettle();
     expect(find.text('DABE · Student Planner'), findsOneWidget);
     auth.changes.add(null);
     await tester.pumpAndSettle();
     expect(find.text('DABE · Student Planner'), findsNothing);
+  });
+  testWidgets('la navegación autenticada abre tareas', (tester) async {
+    final auth = FakeAuth(const AuthUser('user-a'));
+    await mount(tester, auth);
+    await tester.tap(find.text('Tareas'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nueva tarea'), findsOneWidget);
+    expect(find.text('Aún no tienes tareas.'), findsOneWidget);
+  });
+  testWidgets('la navegación autenticada abre materias', (tester) async {
+    final auth = FakeAuth(const AuthUser('user-a'));
+    await mount(tester, auth);
+    await tester.tap(find.text('Materias'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nueva materia'), findsOneWidget);
+    expect(find.text('Aún no tienes materias.'), findsOneWidget);
+  });
+  testWidgets('cambiar de usuario retira las tareas de la sesión anterior',
+      (tester) async {
+    final auth = FakeAuth(const AuthUser('user-a'));
+    addTearDown(auth.changes.close);
+    final ownTasks = InMemoryTaskRepository('user-a');
+    await ownTasks.createTask(
+      TaskItem(
+        id: '',
+        userId: 'user-a',
+        title: 'Tarea privada',
+        dueAt: DateTime.utc(2026, 11, 30),
+        estimatedMinutes: 30,
+        remainingMinutes: 30,
+      ),
+    );
+    await tester.pumpWidget(
+      StudentPlannerApp(
+        repository: auth,
+        scheduleBuilder: (_) => const SizedBox.shrink(),
+        taskRepositoryFactory: (id) =>
+            id == 'user-a' ? ownTasks : InMemoryTaskRepository(id),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tareas'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tarea privada'), findsOneWidget);
+    auth.user = const AuthUser('user-b');
+    auth.changes.add(auth.user);
+    await tester.pumpAndSettle();
+    expect(find.text('Tarea privada'), findsNothing);
+    await tester.tap(find.text('Tareas'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aún no tienes tareas.'), findsOneWidget);
   });
   testWidgets(
       'sesión restaurada permite entrar y error de refresh cierra la vista',

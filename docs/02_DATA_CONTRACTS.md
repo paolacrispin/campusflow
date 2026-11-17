@@ -89,5 +89,5 @@ Las políticas RLS existentes siguen siendo la autoridad de acceso a datos, sin 
   4. Nunca borra ni modifica bloques `manual`. Materias que ya no vienen en el PDF no se borran (pueden tener bloques manuales/tareas).
   5. Serializa importaciones concurrentes del mismo usuario (`pg_advisory_xact_lock`). Límites: 1–50 materias, ≤200 bloques.
 - **Vigencia:** la indica el estudiante en la UI. TODO(líder): pantalla que la solicite antes de confirmar.
-- **Pruebas:** `test/schedule_import_test.dart` (unitarias), `test/save_schedule_test.dart` (integración real con dos usuarios; se salta sin variables de entorno), `supabase/tests/hu04_apply_confirmed_import.sql` (RLS e idempotencia en SQL Editor, termina en `ROLLBACK`).
+- **Pruebas:** `test/schedule_import_test.dart` (unitarias), `test/schedule_import_supabase_test.dart` (integración real con dos usuarios; se salta sin variables de entorno), `supabase/tests/hu04_apply_confirmed_import.sql` (RLS e idempotencia en SQL Editor, termina en `ROLLBACK`).
 - **Decisiones a confirmar por la líder:** (a) criterio "vigencia cruzada" para reemplazar; (b) omitir PDF idéntico a manual; (c) `ScheduleBlock.subjectCode` no lleva grupo (bloques manuales sin materia → `''`).
