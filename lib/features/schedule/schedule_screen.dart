@@ -1,230 +1,381 @@
-import 'package:file_picker/file_picker.dart';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../../data/supabase_schedule_repository.dart';
+import '../../domain/schedule_import.dart';
+import 'confirm_import_use_case.dart';
+import 'import_review_controller.dart';
+import 'import_review_models.dart';
+import 'import_review_page.dart';
+import 'pdf_selection.dart';
 import 'upsa_pdf_parser.dart';
 
+typedef ParsePdf = Future<UpsaScheduleResult> Function(Uint8List bytes);
+Future<UpsaScheduleResult> _parsePdf(Uint8List bytes) async =>
+    UpsaPdfParser.parsePdfBytes(bytes);
+
+enum ImportStatus {
+  empty,
+  selected,
+  reading,
+  success,
+  incompatible,
+  formatError,
+  unexpectedError
+}
+
 class ScheduleScreen extends StatefulWidget {
-  const ScheduleScreen({super.key});
+  const ScheduleScreen({
+    super.key,
+    this.pickPdf = pickUpsaPdf,
+    this.parsePdf = _parsePdf,
+    this.repository,
+    this.loadSavedBlocks,
+  });
+
+  final PickPdf pickPdf;
+  final ParsePdf parsePdf;
+  final ScheduleRepository? repository;
+  final Future<List<dynamic>> Function()? loadSavedBlocks;
 
   @override
   State<ScheduleScreen> createState() => _ScheduleScreenState();
 }
 
 class _ScheduleScreenState extends State<ScheduleScreen> {
-  late final SupabaseScheduleRepository _repo;
-  bool _isLoading = false;
-  UpsaScheduleResult? _draftResult;
-  List<dynamic> _savedBlocks = [];
+  static const maxPdfBytes =
+      5 * 1024 * 1024; // TODO(#29): medir límite en móvil.
+  late final ScheduleRepository repository;
+  ImportStatus status = ImportStatus.empty;
+  bool busy = false;
+  bool saving = false;
+  String? message;
+  UpsaScheduleResult? draft;
+  List<dynamic> savedBlocks = [];
 
   @override
   void initState() {
     super.initState();
-    _repo = SupabaseScheduleRepository(Supabase.instance.client);
-    _loadCurrentSchedule();
+    repository = widget.repository ??
+        SupabaseScheduleRepository(Supabase.instance.client);
+    loadSchedule();
   }
 
-  Future<void> _loadCurrentSchedule() async {
-    setState(() => _isLoading = true);
+  Future<void> loadSchedule() async {
     try {
-      final blocks = await _repo.getScheduleBlocks();
-      setState(() => _savedBlocks = blocks);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al cargar horario: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  Future<void> _pickAndParsePdf() async {
-    try {
-      final selection = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: ['pdf'],
-      );
-      if (selection == null) return;
-      final bytes = await selection.readAsBytes();
-      if (!mounted) return;
-      final parsed = UpsaPdfParser.parsePdfBytes(bytes);
-      setState(() => _draftResult = parsed);
-    } catch (err) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al procesar el PDF: $err')),
-        );
-      }
-    }
-  }
-
-  Future<void> _confirmSave() async {
-    if (_draftResult == null) return;
-    setState(() => _isLoading = true);
-    try {
-      await _repo.saveScheduleResult(_draftResult!);
-      setState(() => _draftResult = null);
-      await _loadCurrentSchedule();
-      if (mounted) {
+      final loader = widget.loadSavedBlocks;
+      final blocks = loader != null
+          ? await loader()
+          : repository is SupabaseScheduleRepository
+              ? await (repository as SupabaseScheduleRepository)
+                  .getScheduleBlocks()
+              : <dynamic>[];
+      if (mounted) setState(() => savedBlocks = blocks);
+    } catch (_) {
+      if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Horario guardado en Supabase exitosamente'),
+            content: Text('No se pudo cargar el horario. Intenta de nuevo.'),
           ),
         );
+    }
+  }
+
+  Future<void> selectPdf() async {
+    if (busy || saving) return;
+    setState(() => busy = true);
+    try {
+      final selection = await widget.pickPdf();
+      if (!mounted || selection == null)
+        return; // Conserva el borrador al cancelar.
+      setState(() {
+        draft = null;
+        message = null;
+        status = ImportStatus.selected;
+      });
+      if (!selection.name.toLowerCase().endsWith('.pdf') ||
+          (selection.size != null && selection.size! > maxPdfBytes)) {
+        setState(() {
+          status = ImportStatus.incompatible;
+          message = (selection.size != null && selection.size! > maxPdfBytes)
+              ? 'El PDF supera 5 MB. Elige un archivo más pequeño.'
+              : 'Selecciona un archivo PDF UPSA.';
+        });
+        return;
       }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al guardar: $e')),
-        );
+      if (selection.size == 0) {
+        setState(() {
+          status = ImportStatus.formatError;
+          message = 'El archivo está vacío.';
+        });
+        return;
       }
+      setState(() => status = ImportStatus.reading);
+      late Uint8List bytes;
+      try {
+        bytes = await selection.readBytes();
+      } catch (_) {
+        if (mounted)
+          setState(() {
+            status = ImportStatus.unexpectedError;
+            message = 'No se pudo leer el archivo. Reintenta o elige otro PDF.';
+          });
+        return;
+      }
+      if (!mounted) return;
+      if (bytes.isEmpty ||
+          bytes.length > maxPdfBytes ||
+          bytes.length < 5 ||
+          bytes[0] != 37 ||
+          bytes[1] != 80 ||
+          bytes[2] != 68 ||
+          bytes[3] != 70 ||
+          bytes[4] != 45) {
+        setState(() {
+          status = ImportStatus.formatError;
+          message = bytes.isEmpty
+              ? 'El archivo está vacío.'
+              : 'El archivo no es un PDF UPSA legible.';
+        });
+        return;
+      }
+      // Da al navegador un frame para mostrar la lectura antes del parser síncrono.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      try {
+        final parsed = await widget.parsePdf(bytes);
+        if (mounted)
+          setState(() {
+            draft = parsed;
+            status = ImportStatus.success;
+            message = parsed.subjects.isEmpty || parsed.blocks.isEmpty
+                ? 'No se detectó un horario completo. Revisa los avisos o elige otro PDF.'
+                : null;
+          });
+      } on UpsaPdfFormatException {
+        if (mounted)
+          setState(() {
+            status = ImportStatus.formatError;
+            message = 'El PDF está dañado o tiene un formato incompatible.';
+          });
+      } catch (_) {
+        if (mounted)
+          setState(() {
+            status = ImportStatus.unexpectedError;
+            message =
+                'No se pudo procesar el PDF. Reintenta o elige otro archivo.';
+          });
+      }
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          status = ImportStatus.unexpectedError;
+          message = 'No se pudo abrir el selector. Reintenta.';
+        });
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  void openReview() {
+    if (draft == null || busy || saving) return;
+    final controller = ImportReviewController.fromParserResult(draft!);
+    Navigator.of(context)
+        .push(
+          MaterialPageRoute<void>(
+            builder: (reviewContext) => ImportReviewPage(
+              controller: controller,
+              onCancel: () {
+                Navigator.of(reviewContext).pop();
+                if (mounted)
+                  setState(() {
+                    draft = null;
+                    status = ImportStatus.empty;
+                  });
+              },
+              onConfirm: (result) => confirmReviewed(result, reviewContext),
+            ),
+          ),
+        )
+        .then((_) => controller.dispose());
+  }
+
+  Future<void> confirmReviewed(
+    ImportReviewResult result,
+    BuildContext reviewContext,
+  ) async {
+    if (saving) return;
+    final from = await showDatePicker(
+      context: reviewContext,
+      helpText: 'Inicio de vigencia del semestre',
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      initialDate: DateTime.now(),
+    );
+    if (from == null || !reviewContext.mounted) return;
+    final until = await showDatePicker(
+      context: reviewContext,
+      helpText: 'Fin de vigencia del semestre',
+      firstDate: from,
+      lastDate: DateTime(2100),
+      initialDate: from,
+    );
+    if (until == null || !reviewContext.mounted) return;
+    setState(() => saving = true);
+    try {
+      await ConfirmImportUseCase(repository)(
+        confirmed: result,
+        validFrom: from,
+        validUntil: until,
+      );
+      if (!mounted || !reviewContext.mounted) return;
+      Navigator.of(reviewContext).pop();
+      setState(() {
+        draft = null;
+        status = ImportStatus.empty;
+      });
+      await loadSchedule();
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Horario importado correctamente.'),
+          ),
+        );
+    } catch (_) {
+      if (reviewContext.mounted)
+        ScaffoldMessenger.of(reviewContext).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudo guardar el horario. Intenta de nuevo.'),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => saving = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    if (_draftResult != null) {
-      return Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              'Vista previa del Horario UPSA',
-              style: Theme.of(context).textTheme.headlineSmall,
+              'Mi Horario Universitario',
+              style: Theme.of(context).textTheme.titleLarge,
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Materias detectadas: ${_draftResult!.subjects.length}',
-              style: const TextStyle(color: Colors.grey),
-            ),
-            const SizedBox(height: 12),
-            Expanded(
-              child: ListView.separated(
-                itemCount: _draftResult!.subjects.length,
-                separatorBuilder: (context, index) => const Divider(),
-                itemBuilder: (context, index) {
-                  final s = _draftResult!.subjects[index];
-                  return ListTile(
-                    leading: CircleAvatar(child: Text(s.groupCode)),
-                    title: Text('${s.courseCode} · ${s.name}'),
-                    subtitle: Text(s.instructor ?? 'Docente no especificado'),
-                  );
-                },
+            FilledButton.tonalIcon(
+              key: const ValueKey('pick-pdf'),
+              onPressed: busy || saving ? null : selectPdf,
+              icon: const Icon(Icons.upload_file),
+              label: Text(
+                draft == null ? 'Seleccionar PDF UPSA' : 'Elegir otro PDF',
               ),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => setState(() => _draftResult = null),
-                    child: const Text('Cancelar'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _confirmSave,
-                    icon: const Icon(Icons.check),
-                    label: const Text('Confirmar y Guardar'),
-                  ),
-                ),
-              ],
             ),
           ],
         ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.all(16.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Mi Horario Universitario',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              FilledButton.tonalIcon(
-                onPressed: _pickAndParsePdf,
-                icon: const Icon(Icons.upload_file),
-                label: const Text('Importar PDF'),
-              ),
-            ],
+        const SizedBox(height: 16),
+        if (status == ImportStatus.empty)
+          const Text('Sin archivo seleccionado. Elige un PDF de horario UPSA.'),
+        if (status == ImportStatus.selected)
+          const Text('Archivo seleccionado.'),
+        if (status == ImportStatus.reading) ...[
+          const Text('Archivo seleccionado.'),
+          const LinearProgressIndicator(),
+          const SizedBox(height: 8),
+          const Text('Leyendo y procesando el PDF…'),
+        ],
+        if (status == ImportStatus.success) ...[
+          Text(
+            'Extracción terminada: ${draft!.subjects.length} materias y ${draft!.blocks.length} bloques detectados.',
           ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: _savedBlocks.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.calendar_today_outlined,
-                          size: 48,
-                          color: Colors.grey,
-                        ),
-                        const SizedBox(height: 12),
-                        const Text('Aún no has importado tu horario.'),
-                        const SizedBox(height: 12),
-                        FilledButton(
-                          onPressed: _pickAndParsePdf,
-                          child: const Text('Subir PDF UPSA'),
-                        ),
-                      ],
-                    ),
-                  )
-                : ListView.builder(
-                    itemCount: _savedBlocks.length,
-                    itemBuilder: (context, index) {
-                      final block = _savedBlocks[index] as Map<String, dynamic>;
-                      final subject =
-                          block['subjects'] as Map<String, dynamic>?;
-                      const dayNames = [
-                        '',
-                        'Lunes',
-                        'Martes',
-                        'Miércoles',
-                        'Jueves',
-                        'Viernes',
-                        'Sábado',
-                      ];
-                      final weekday = block['weekday'] as int? ?? 1;
-                      final startMin = block['start_minute'] as int? ?? 0;
-                      final endMin = block['end_minute'] as int? ?? 0;
-                      final startTime =
-                          '${(startMin ~/ 60).toString().padLeft(2, '0')}:${(startMin % 60).toString().padLeft(2, '0')}';
-                      final endTime =
-                          '${(endMin ~/ 60).toString().padLeft(2, '0')}:${(endMin % 60).toString().padLeft(2, '0')}';
-
-                      return Card(
-                        margin: const EdgeInsets.symmetric(vertical: 6),
-                        child: ListTile(
-                          leading: Chip(label: Text(dayNames[weekday])),
-                          title: Text(subject?['name'] ?? 'Materia'),
-                          subtitle: Text(
-                            'Aula: ${block['room']} | $startTime - $endTime',
-                          ),
-                          trailing: Text(
-                            '${subject?['course_code']} ${subject?['group_code']}',
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+          if (draft!.issues.isEmpty) const Text('Sin advertencias del lector.'),
+          for (final issue in draft!.issues)
+            ListTile(
+              dense: true,
+              leading: Icon(
+                issue.isError
+                    ? Icons.error_outline
+                    : Icons.warning_amber_outlined,
+              ),
+              title: Text(issue.toString()),
+            ),
+          FilledButton(
+            key: const ValueKey('review-pdf'),
+            onPressed: busy || saving ? null : openReview,
+            child: const Text('Revisar y corregir'),
+          ),
+          TextButton(
+            key: const ValueKey('cancel-import'),
+            onPressed: busy || saving
+                ? null
+                : () => setState(() {
+                      draft = null;
+                      status = ImportStatus.empty;
+                    }),
+            child: const Text('Cancelar importación'),
           ),
         ],
+        if (message != null) Text(message!),
+        if (status == ImportStatus.unexpectedError)
+          TextButton(
+            onPressed: busy ? null : selectPdf,
+            child: const Text('Reintentar o elegir otro archivo'),
+          ),
+        const SizedBox(height: 24),
+        Text(
+          'Horario guardado',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        if (savedBlocks.isEmpty) const Text('Aún no has importado tu horario.'),
+        for (final raw in savedBlocks)
+          if (raw is Map<String, dynamic>) _SavedBlockCard(raw),
+      ],
+    );
+  }
+}
+
+class _SavedBlockCard extends StatelessWidget {
+  const _SavedBlockCard(this.block);
+  final Map<String, dynamic> block;
+
+  @override
+  Widget build(BuildContext context) {
+    final subject = block['subjects'] as Map<String, dynamic>?;
+    final weekday = block['weekday'] as int? ?? 1;
+    final start = block['start_minute'] as int? ?? 0;
+    final end = block['end_minute'] as int? ?? 0;
+    const days = [
+      '',
+      'Lunes',
+      'Martes',
+      'Miércoles',
+      'Jueves',
+      'Viernes',
+      'Sábado',
+      'Domingo',
+    ];
+    String time(int m) =>
+        '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${subject?['name'] ?? 'Materia'}',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            Text('${weekday >= 1 && weekday <= 7 ? days[weekday] : 'Día'} '
+                '${time(start)}–${time(end)} · Aula ${block['room'] ?? 'sin especificar'}'),
+          ],
+        ),
       ),
     );
   }
