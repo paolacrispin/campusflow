@@ -77,6 +77,15 @@ El adaptador Supabase vive en `lib/data`, y `AuthGate`/`AuthScreen` en `lib/feat
 
 Las políticas RLS existentes siguen siendo la autoridad de acceso a datos, sin filtros de UI como sustituto. No se crean perfiles ni preferencias implícitas al registrarse. Los futuros repositorios académicos deben usar el cliente autenticado y respetar las políticas existentes.
 
+## Clases manuales (HU-15 / #30) — aprobado por la líder (nov-2026)
+
+- **Dominio** (`lib/domain/models/manual_class_block.dart`): `ManualClassBlock(id, subjectId, weekday, startMinute, endMinute, validFrom, validUntil, room?)`. El factory valida y normaliza; lanza `InvalidManualClass(ManualClassIssue)` (`missingSubject`, `invalidWeekday`, `invalidTimeRange`, `invalidValidity`, `rejectedByDatabase`). La UI decide el texto.
+- **Reglas:** materia obligatoria (`subjectId` = `subjects.id` del usuario, que aporta código y grupo); día ISO 1..7; `[inicio, fin)` con `0 <= inicio < fin <= 1440`; `validUntil >= validFrom` (solo fechas, las indica el estudiante, nunca se infieren). **Se permiten choques** de horario con otras clases.
+- **Repositorio** (`lib/domain/repositories/manual_class_repository.dart`): `ManualClassRepository` con `getManualClasses()` (orden día/inicio), `createManualClass`, `updateManualClass`, `deleteManualClass(id)`. Errores: `ManualClassAccessDenied` (sin sesión, fila ajena, inexistente o no manual), `ManualClassSubjectNotFound` (materia ajena o inexistente, FK compuesta), `ManualClassFailure` (red/servidor, sin detalles).
+- **Adaptadores:** `SupabaseManualClassRepository` (`lib/data`) usa `schedule_blocks` con `source='manual'` fijado por el repositorio; editar y borrar filtran `source='manual'`, por lo que nunca tocan bloques `pdf_upsa`. `InMemoryManualClassRepository` para desarrollar la UI de #16 sin backend.
+- **Reimportación:** `applyConfirmedImport` llama a la RPC `apply_confirmed_import`, que solo reemplaza `source='pdf_upsa'` en la vigencia indicada; las clases manuales se conservan (probado en `test/manual_class_repository_rls_test.dart`).
+- **Sin migración nueva.** TODO(líder): evaluar un CHECK `source <> 'manual' or subject_id is not null` y bloquear cambios de `source` por API directa; hoy la regla vive en Dart y la RLS existente garantiza el aislamiento.
+
 ## Persistencia de horario importado (HU-04) — propuesta pendiente de revisión de la líder
 
 - **Dominio** (`lib/domain/schedule_import.dart`): `ImportedSubject(code, group, name, instructor?)`, `ImportedBlock(code, group, weekday, startMinute, endMinute, room?, pageNumber?)`, `ScheduleRepository` con la firma de arriba (`applyConfirmedImport` → `Future<void>`, `listForWeek`). `normalizeConfirmedImport` recorta textos, valida y quita bloques idénticos; lanza `InvalidImportException` sin tocar la red.
