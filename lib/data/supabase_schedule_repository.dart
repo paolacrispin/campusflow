@@ -10,7 +10,7 @@ const kApplyConfirmedImportRpc = 'apply_confirmed_import';
 
 /// Hay dos FK de schedule_blocks a subjects; se desambigua el embed.
 const _subjectEmbed =
-    'subjects!schedule_blocks_subject_id_fkey(course_code, group_code)';
+    'subjects!schedule_blocks_subject_id_fkey(course_code, group_code, name)';
 
 String formatSqlDate(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-'
@@ -19,29 +19,29 @@ String formatSqlDate(DateTime d) =>
 
 /// Parámetros de la RPC para un lote ya normalizado. Puro: se prueba sin red.
 Map<String, dynamic> buildApplyImportParams(ConfirmedImport batch) => {
-      'p_valid_from': formatSqlDate(batch.validFrom),
-      'p_valid_until': formatSqlDate(batch.validUntil),
-      'p_subjects': [
-        for (final s in batch.subjects)
-          {
-            'code': s.code,
-            'grp': s.group,
-            'name': s.name,
-            'instructor': s.instructor,
-          },
-      ],
-      'p_blocks': [
-        for (final b in batch.blocks)
-          {
-            'code': b.code,
-            'grp': b.group,
-            'weekday': b.weekday,
-            'start_minute': b.startMinute,
-            'end_minute': b.endMinute,
-            'room': b.room,
-          },
-      ],
-    };
+  'p_valid_from': formatSqlDate(batch.validFrom),
+  'p_valid_until': formatSqlDate(batch.validUntil),
+  'p_subjects': [
+    for (final s in batch.subjects)
+      {
+        'code': s.code,
+        'grp': s.group,
+        'name': s.name,
+        'instructor': s.instructor,
+      },
+  ],
+  'p_blocks': [
+    for (final b in batch.blocks)
+      {
+        'code': b.code,
+        'grp': b.group,
+        'weekday': b.weekday,
+        'start_minute': b.startMinute,
+        'end_minute': b.endMinute,
+        'room': b.room,
+      },
+  ],
+};
 
 /// Fila de `schedule_blocks` (con embed de subjects) → [ScheduleBlock].
 /// Los bloques manuales sin materia quedan con `subjectCode` vacío.
@@ -50,6 +50,9 @@ ScheduleBlock scheduleBlockFromRow(Map<String, dynamic> row) {
   return ScheduleBlock(
     id: row['id'] as String,
     subjectCode: (subject?['course_code'] as String?) ?? '',
+    subjectName: subject?['name'] as String?,
+    groupCode: subject?['group_code'] as String?,
+    room: row['room'] as String?,
     weekday: (row['weekday'] as num).toInt(),
     startMinute: (row['start_minute'] as num).toInt(),
     endMinute: (row['end_minute'] as num).toInt(),
@@ -97,7 +100,7 @@ class SupabaseScheduleRepository implements ScheduleRepository {
     final rows = await _client
         .from('schedule_blocks')
         .select(
-          'id, weekday, start_minute, end_minute, valid_from, valid_until, '
+          'id, weekday, start_minute, end_minute, valid_from, valid_until, room, '
           '$_subjectEmbed',
         )
         .eq('user_id', userId) // RLS es la autoridad; esto solo acota.
@@ -146,10 +149,11 @@ class SupabaseScheduleRepository implements ScheduleRepository {
 
     final now = DateTime.now();
     final validFrom = now.toIso8601String().split('T').first;
-    final validUntil = DateTime(now.year, now.month + 6, now.day)
-        .toIso8601String()
-        .split('T')
-        .first;
+    final validUntil = DateTime(
+      now.year,
+      now.month + 6,
+      now.day,
+    ).toIso8601String().split('T').first;
 
     final blocksToInsert = result.blocks.map((b) {
       final key = '${b.courseCode}-${b.groupCode}';
@@ -193,7 +197,9 @@ class SupabaseScheduleRepository implements ScheduleRepository {
 
     final response = await _client
         .from('schedule_blocks')
-        .select('*, subjects!schedule_blocks_subject_id_fkey(name, course_code, group_code)')
+        .select(
+          '*, subjects!schedule_blocks_subject_id_fkey(name, course_code, group_code)',
+        )
         .eq('user_id', user.id)
         .order('weekday')
         .order('start_minute');

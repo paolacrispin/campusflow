@@ -2,6 +2,9 @@
 class ScheduleBlock {
   final String id;
   final String subjectCode;
+  final String? subjectName;
+  final String? groupCode;
+  final String? room;
   final int weekday; // ISO: lunes 1 ... domingo 7.
   final int startMinute; // Minutos desde medianoche local, 0..1439.
   final int endMinute; // Excluyente, 1..1440.
@@ -11,21 +14,32 @@ class ScheduleBlock {
   ScheduleBlock({
     required this.id,
     required this.subjectCode,
+    this.subjectName,
+    this.groupCode,
+    this.room,
     required this.weekday,
     required this.startMinute,
     required this.endMinute,
     this.validFrom,
     this.validUntil,
   }) {
-    if (weekday < 1 || weekday > 7 || startMinute < 0 || endMinute > 1440 || startMinute >= endMinute) {
+    if (weekday < 1 ||
+        weekday > 7 ||
+        startMinute < 0 ||
+        endMinute > 1440 ||
+        startMinute >= endMinute) {
       throw ArgumentError('Bloque horario inválido');
     }
   }
 
   bool activeOn(DateTime day) {
     final date = DateTime(day.year, day.month, day.day);
-    final from = validFrom == null ? null : DateTime(validFrom!.year, validFrom!.month, validFrom!.day);
-    final until = validUntil == null ? null : DateTime(validUntil!.year, validUntil!.month, validUntil!.day);
+    final from = validFrom == null
+        ? null
+        : DateTime(validFrom!.year, validFrom!.month, validFrom!.day);
+    final until = validUntil == null
+        ? null
+        : DateTime(validUntil!.year, validUntil!.month, validUntil!.day);
     return weekday == day.weekday &&
         (from == null || !date.isBefore(from)) &&
         (until == null || !date.isAfter(until));

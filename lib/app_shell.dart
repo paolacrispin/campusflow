@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import 'data/in_memory_task_repository.dart';
 import 'data/in_memory_subject_repository.dart';
 import 'domain/auth_repository.dart';
@@ -14,12 +15,14 @@ class StudentPlannerApp extends StatelessWidget {
   final AuthRepository repository;
   final TaskRepository Function(String userId)? taskRepositoryFactory;
   final SubjectRepository Function(String userId, TaskRepository tasks)?
-      subjectRepositoryFactory;
+  subjectRepositoryFactory;
   final WidgetBuilder scheduleBuilder;
+  final WidgetBuilder? agendaBuilder;
   const StudentPlannerApp({
     super.key,
     required this.repository,
     required this.scheduleBuilder,
+    this.agendaBuilder,
     this.taskRepositoryFactory,
     this.subjectRepositoryFactory,
   });
@@ -37,14 +40,17 @@ class StudentPlannerApp extends StatelessWidget {
         repository: repository,
         signedInBuilder: (_) {
           final userId = repository.currentUser!.id;
-          final tasks =
-              (taskRepositoryFactory ?? InMemoryTaskRepository.new)(userId);
+          final tasks = (taskRepositoryFactory ?? InMemoryTaskRepository.new)(
+            userId,
+          );
           return StarterHome(
             key: ValueKey(userId),
             userId: userId,
             scheduleBuilder: scheduleBuilder,
+            agendaBuilder: agendaBuilder,
             taskRepository: tasks,
-            subjectRepository: (subjectRepositoryFactory ??
+            subjectRepository:
+                (subjectRepositoryFactory ??
                 (String id, TaskRepository tasks) =>
                     InMemorySubjectRepository(id, tasks))(userId, tasks),
           );
@@ -59,12 +65,14 @@ class StarterHome extends StatefulWidget {
   final TaskRepository taskRepository;
   final SubjectRepository subjectRepository;
   final WidgetBuilder scheduleBuilder;
+  final WidgetBuilder? agendaBuilder;
   const StarterHome({
     super.key,
     required this.userId,
     required this.taskRepository,
     required this.subjectRepository,
     required this.scheduleBuilder,
+    this.agendaBuilder,
   });
 
   @override
@@ -74,8 +82,9 @@ class StarterHome extends StatefulWidget {
 class _StarterHomeState extends State<StarterHome> {
   int selectedIndex = 0;
   late final TasksController _tasks = TasksController(widget.taskRepository);
-  late final SubjectsController _subjects =
-      SubjectsController(widget.subjectRepository);
+  late final SubjectsController _subjects = SubjectsController(
+    widget.subjectRepository,
+  );
 
   @override
   void dispose() {
@@ -93,45 +102,48 @@ class _StarterHomeState extends State<StarterHome> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('DABE · Student Planner')),
-      body: selectedIndex == 3
+      body: selectedIndex == 4
+          ? (widget.agendaBuilder?.call(context) ??
+                const Center(child: Text('Agenda no disponible.')))
+          : selectedIndex == 3
           ? widget.scheduleBuilder(context)
           : selectedIndex == 2
-              ? SubjectsScreen(controller: _subjects, userId: widget.userId)
-              : selectedIndex == 1
-                  ? TasksScreen(
-                      controller: _tasks,
-                      userId: widget.userId,
-                      subjectRepository: widget.subjectRepository,
-                    )
-                  : Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 580),
-                        child: ListView(
-                          padding: const EdgeInsets.all(20),
-                          children: [
-                            const Chip(
-                              label: Text('ESQUELETO · No es el MVP funcional'),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              _labels[selectedIndex],
-                              style: Theme.of(context).textTheme.headlineMedium,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(_messages[selectedIndex]),
-                            const SizedBox(height: 20),
-                            const Card(
-                              child: Padding(
-                                padding: EdgeInsets.all(16),
-                                child: Text(
-                                  'Tu sesión está activa. Puedes gestionar tus asignaturas e importar tu horario en la pestaña Horario.',
-                                ),
-                              ),
-                            ),
-                          ],
+          ? SubjectsScreen(controller: _subjects, userId: widget.userId)
+          : selectedIndex == 1
+          ? TasksScreen(
+              controller: _tasks,
+              userId: widget.userId,
+              subjectRepository: widget.subjectRepository,
+            )
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 580),
+                child: ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    const Chip(
+                      label: Text('ESQUELETO · No es el MVP funcional'),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      _labels[selectedIndex],
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(_messages[selectedIndex]),
+                    const SizedBox(height: 20),
+                    const Card(
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text(
+                          'Tu sesión está activa. Puedes gestionar tus asignaturas e importar tu horario en la pestaña Horario.',
                         ),
                       ),
                     ),
+                  ],
+                ),
+              ),
+            ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
         onDestinationSelected: (index) => setState(() => selectedIndex = index),
@@ -145,6 +157,10 @@ class _StarterHomeState extends State<StarterHome> {
           NavigationDestination(
             icon: Icon(Icons.calendar_month_outlined),
             label: 'Horario',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.view_week_outlined),
+            label: 'Agenda',
           ),
         ],
       ),

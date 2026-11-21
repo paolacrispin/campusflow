@@ -112,6 +112,22 @@ void main() {
     expect(find.text('Nueva materia'), findsOneWidget);
     expect(find.text('Aún no tienes materias.'), findsOneWidget);
   });
+
+  testWidgets('la navegación autenticada abre agenda', (tester) async {
+    final auth = FakeAuth(const AuthUser('user-a'));
+    addTearDown(auth.changes.close);
+    await tester.pumpWidget(
+      StudentPlannerApp(
+        repository: auth,
+        scheduleBuilder: (_) => const SizedBox.shrink(),
+        agendaBuilder: (_) => const Text('Agenda sintética'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Agenda'));
+    await tester.pumpAndSettle();
+    expect(find.text('Agenda sintética'), findsOneWidget);
+  });
   testWidgets('cambiar de usuario retira las tareas de la sesión anterior',
       (tester) async {
     final auth = FakeAuth(const AuthUser('user-a'));
