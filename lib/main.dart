@@ -5,7 +5,9 @@ import 'data/supabase_auth_repository.dart';
 import 'data/supabase_task_repository.dart';
 import 'data/supabase_subject_repository.dart';
 import 'data/supabase_manual_class_repository.dart';
+import 'data/supabase_schedule_repository.dart';
 import 'app_shell.dart';
+import 'features/agenda/weekly_agenda_screen.dart';
 import 'features/schedule/schedule_screen.dart';
 
 Future<void> main() async {
@@ -31,6 +33,8 @@ Future<void> main() async {
           manualClassRepository: SupabaseManualClassRepository(client),
           subjectRepository: SupabaseSubjectRepository(client),
         ),
+        agendaBuilder: (_) =>
+            WeeklyAgendaScreen(repository: SupabaseScheduleRepository(client)),
       ),
     );
   } catch (e) {
