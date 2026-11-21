@@ -4,6 +4,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 import '../lib/features/schedule/upsa_pdf_parser.dart';
 
+// Los PDFs reales NO se suben a Git: si no están o están vacíos, se saltan.
+// No se imprime nada del PDF (nombres de docentes/estudiantes).
+
+/// PDF de referencia del issue #3 (13 bloques).
+const _referencePath = 'test/fixtures/HORARIO.pdf';
+
+/// PDF local de pruebas, distinto del de referencia (7 materias, 14 bloques).
+const _localPath = 'fixtures/horario_test.pdf';
+
+Object _skipIfMissing(String path) {
+  final f = File(path);
+  if (!f.existsSync() || f.lengthSync() == 0) {
+    return 'PDF local no disponible ($path)';
+  }
+  return false;
+}
+
 void main() {
   test('un PDF sintético vacío no inventa materias ni clases', () {
     final document = PdfDocument();
@@ -16,13 +33,10 @@ void main() {
     expect(result.blocks, isEmpty);
   });
 
-  final file = File('test/fixtures/HORARIO.pdf');
   test(
     'Verificar extraccion completa del horario UPSA',
     () {
-      expect(file.existsSync(), isTrue);
-
-      final bytes = file.readAsBytesSync();
+      final bytes = File(_referencePath).readAsBytesSync();
       final document = PdfDocument(inputBytes: bytes);
       final text = PdfTextExtractor(document).extractText();
       document.dispose();
@@ -60,6 +74,32 @@ void main() {
         isTrue,
       );
     },
-    skip: !file.existsSync() ? 'PDF local no disponible.' : false,
+    skip: _skipIfMissing(_referencePath),
+  );
+
+  test(
+    'PDF local de pruebas: 7 materias, 14 bloques y sin avisos',
+    () {
+      final bytes = File(_localPath).readAsBytesSync();
+      final result = UpsaPdfParser.parsePdfBytes(bytes);
+
+      expect(result.subjects.length, 7);
+      expect(result.blocks.length, 14);
+      expect(
+        result.issues.map((i) => i.toString()),
+        isEmpty,
+        reason: 'un PDF UPSA válido no debe generar avisos',
+      );
+
+      final keys =
+          result.subjects.map((s) => '${s.courseCode}-${s.groupCode}').toSet();
+      for (final b in result.blocks) {
+        final label = '${b.courseCode}-${b.groupCode} día ${b.weekday}';
+        expect(keys, contains('${b.courseCode}-${b.groupCode}'), reason: label);
+        expect(b.weekday, inInclusiveRange(1, 6), reason: label);
+        expect(b.startMinute, lessThan(b.endMinute), reason: label);
+      }
+    },
+    skip: _skipIfMissing(_localPath),
   );
 }
