@@ -15,8 +15,10 @@
 .env.*
 !.env.example
 *.secrets.*
-config.local.json
 *.local.json
+# Supabase client config (usar config.local.json; ver config.example.json)
+config.json
+web/config.json
 # student records and private PDFs
 private/
 student_data/
@@ -25,3 +27,4 @@ student_data/
 # tool artifacts
 .DS_Store
 __pycache__/
+supabase/.temp/
