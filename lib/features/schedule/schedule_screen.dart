@@ -5,12 +5,15 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../data/supabase_schedule_repository.dart';
 import '../../domain/schedule_import.dart';
+import '../../domain/repositories/manual_class_repository.dart';
+import '../../domain/repositories/subject_repository.dart';
 import 'confirm_import_use_case.dart';
 import 'import_review_controller.dart';
 import 'import_review_models.dart';
 import 'import_review_page.dart';
 import 'pdf_selection.dart';
 import 'upsa_pdf_parser.dart';
+import 'manual_classes_section.dart';
 
 typedef ParsePdf = Future<UpsaScheduleResult> Function(Uint8List bytes);
 Future<UpsaScheduleResult> _parsePdf(Uint8List bytes) async =>
@@ -23,7 +26,7 @@ enum ImportStatus {
   success,
   incompatible,
   formatError,
-  unexpectedError
+  unexpectedError,
 }
 
 class ScheduleScreen extends StatefulWidget {
@@ -33,12 +36,16 @@ class ScheduleScreen extends StatefulWidget {
     this.parsePdf = _parsePdf,
     this.repository,
     this.loadSavedBlocks,
+    this.manualClassRepository,
+    this.subjectRepository,
   });
 
   final PickPdf pickPdf;
   final ParsePdf parsePdf;
   final ScheduleRepository? repository;
   final Future<List<dynamic>> Function()? loadSavedBlocks;
+  final ManualClassRepository? manualClassRepository;
+  final SubjectRepository? subjectRepository;
 
   @override
   State<ScheduleScreen> createState() => _ScheduleScreenState();
@@ -58,7 +65,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   @override
   void initState() {
     super.initState();
-    repository = widget.repository ??
+    repository =
+        widget.repository ??
         SupabaseScheduleRepository(Supabase.instance.client);
     loadSchedule();
   }
@@ -69,9 +77,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       final blocks = loader != null
           ? await loader()
           : repository is SupabaseScheduleRepository
-              ? await (repository as SupabaseScheduleRepository)
-                  .getScheduleBlocks()
-              : <dynamic>[];
+          ? await (repository as SupabaseScheduleRepository).getScheduleBlocks()
+          : <dynamic>[];
       if (mounted) setState(() => savedBlocks = blocks);
     } catch (_) {
       if (mounted)
@@ -239,9 +246,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       await loadSchedule();
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Horario importado correctamente.'),
-          ),
+          const SnackBar(content: Text('Horario importado correctamente.')),
         );
     } catch (_) {
       if (reviewContext.mounted)
@@ -315,9 +320,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             onPressed: busy || saving
                 ? null
                 : () => setState(() {
-                      draft = null;
-                      status = ImportStatus.empty;
-                    }),
+                    draft = null;
+                    status = ImportStatus.empty;
+                  }),
             child: const Text('Cancelar importación'),
           ),
         ],
@@ -328,13 +333,27 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             child: const Text('Reintentar o elegir otro archivo'),
           ),
         const SizedBox(height: 24),
+        if (widget.manualClassRepository != null &&
+            widget.subjectRepository != null) ...[
+          ManualClassesSection(
+            repository: widget.manualClassRepository!,
+            subjectRepository: widget.subjectRepository!,
+          ),
+          const SizedBox(height: 24),
+        ],
         Text(
-          'Horario guardado',
+          'Horario importado',
           style: Theme.of(context).textTheme.titleMedium,
         ),
-        if (savedBlocks.isEmpty) const Text('Aún no has importado tu horario.'),
+        if (savedBlocks
+            .where(
+              (raw) => raw is Map<String, dynamic> && raw['source'] != 'manual',
+            )
+            .isEmpty)
+          const Text('Aún no has importado tu horario.'),
         for (final raw in savedBlocks)
-          if (raw is Map<String, dynamic>) _SavedBlockCard(raw),
+          if (raw is Map<String, dynamic> && raw['source'] != 'manual')
+            _SavedBlockCard(raw),
       ],
     );
   }
@@ -372,8 +391,10 @@ class _SavedBlockCard extends StatelessWidget {
               '${subject?['name'] ?? 'Materia'}',
               style: Theme.of(context).textTheme.titleSmall,
             ),
-            Text('${weekday >= 1 && weekday <= 7 ? days[weekday] : 'Día'} '
-                '${time(start)}–${time(end)} · Aula ${block['room'] ?? 'sin especificar'}'),
+            Text(
+              '${weekday >= 1 && weekday <= 7 ? days[weekday] : 'Día'} '
+              '${time(start)}–${time(end)} · Aula ${block['room'] ?? 'sin especificar'}',
+            ),
           ],
         ),
       ),

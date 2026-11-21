@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import 'data/supabase_auth_repository.dart';
 import 'data/supabase_task_repository.dart';
 import 'data/supabase_subject_repository.dart';
+import 'data/supabase_manual_class_repository.dart';
 import 'app_shell.dart';
 import 'features/schedule/schedule_screen.dart';
 
@@ -18,17 +20,17 @@ Future<void> main() async {
   }
 
   try {
-    await Supabase.initialize(
-      url: url,
-      publishableKey: key,
-    );
+    await Supabase.initialize(url: url, publishableKey: key);
     final client = Supabase.instance.client;
     runApp(
       StudentPlannerApp(
         repository: SupabaseAuthRepository(client),
         taskRepositoryFactory: (_) => SupabaseTaskRepository(client),
         subjectRepositoryFactory: (_, __) => SupabaseSubjectRepository(client),
-        scheduleBuilder: (_) => const ScheduleScreen(),
+        scheduleBuilder: (_) => ScheduleScreen(
+          manualClassRepository: SupabaseManualClassRepository(client),
+          subjectRepository: SupabaseSubjectRepository(client),
+        ),
       ),
     );
   } catch (e) {
@@ -46,13 +48,10 @@ class _StartupMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        home: Scaffold(
-          body: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(message),
-            ),
-          ),
-        ),
-      );
+    home: Scaffold(
+      body: Center(
+        child: Padding(padding: const EdgeInsets.all(24), child: Text(message)),
+      ),
+    ),
+  );
 }
