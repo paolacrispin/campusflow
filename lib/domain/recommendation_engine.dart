@@ -45,10 +45,34 @@ class RecommendationEngine {
           task: winner,
           slot: slot,
           suggestedMinutes: suggestedMinutes,
-          reason: 'Prioridad ${winner.priority}/3, fecha límite próxima y sesión factible de $suggestedMinutes minutos.',
+          reason: _explain(winner, now, suggestedMinutes),
         );
       }
     }
     return null;
+  }
+
+  /// Explica la sugerencia con los mismos plazos que usa el ranking
+  /// (24 horas, 3 y 7 días). No influye en la elección.
+  static String _explain(TaskItem task, DateTime now, int minutes) {
+    final priority = switch (task.priority) {
+      3 => 'alta',
+      2 => 'media',
+      _ => 'baja',
+    };
+    final hoursLeft = task.dueAt.difference(now).inMinutes / 60;
+    final deadline = hoursLeft <= 24
+        ? 'Vence en 24 horas o menos'
+        : hoursLeft <= 72
+            ? 'Vence en 3 días o menos'
+            : hoursLeft <= 168
+                ? 'Vence en 7 días o menos'
+                : 'Vence en más de 7 días';
+    final remaining = task.remainingMinutes;
+    final session = minutes < remaining
+        ? 'Puedes avanzar $minutes de $remaining minutos'
+        : 'En $minutes ${minutes == 1 ? 'minuto' : 'minutos'} '
+            'puedes terminarla';
+    return 'Prioridad $priority. $deadline. $session.';
   }
 }
