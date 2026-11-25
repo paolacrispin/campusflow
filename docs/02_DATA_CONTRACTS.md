@@ -125,3 +125,24 @@ Decisiones aprobadas por la líder (#9): el buffer no cruza de día; `StudyPrefe
   - `AvailabilityLoadFailed(source, error)`: falló `preferences`, `classes` o `personalBlocks`; nunca se ofrecen huecos. `error` es para registro interno, no para la UI.
 - **Pruebas:** `test/availability_service_test.dart` (repositorios simulados: preferencias, errores por origen, combinación, vigencias, superposiciones, sesión mínima, hora actual y medianoche), `test/supabase_study_preferences_repository_test.dart` (HTTP simulado) y `test/availability_service_dev_test.dart` (validación con datos persistidos: local, o desarrollo con `CAMPUSFLOW_TEST_ALLOW_REMOTE=1` y dos usuarios de prueba fijos; falla si los usuarios ya tienen datos y borra lo creado).
 - **Pendiente:** presentación en la agenda y pantalla de preferencias (líder); la UI debe ofrecer configurar preferencias ante `AvailabilityNeedsPreferences`.
+
+## Recomendación con datos persistidos (HU-09 / #10) — etapa 2, pendiente de revisión de la líder
+
+Decisiones aprobadas por la líder (#10):
+
+- **Duración máxima:** `RecommendationEngine.maxSessionMinutes = 90`. Las tareas divisibles se sugieren en sesiones parciales de hasta 90 minutos (el hueco o la fecha límite pueden acortarlas). Una tarea **indivisible de más de 90 minutos nunca se recomienda**, porque no cabe en una sola sesión. TODO(líder): confirmar este comportamiento; queda probado en `test/recommendation_engine_edge_cases_test.dart`. Si la sesión mínima de las preferencias supera 90, solo se sugieren tareas que se terminan en una sesión.
+- **Política v0 de hueco:** se elige el primer hueco del día que admite alguna tarea, aunque una más urgente solo quepa después. Sujeta a evaluación durante las pruebas con estudiantes.
+- **Dos `TaskItem`:** no se unifican. `toEngineTask` (`lib/domain/task_item_adapter.dart`) adapta la tarea persistida (`models/task_item.dart`) a la del motor (`models.dart`): copia `id`, `title`, `dueAt`, `remainingMinutes`, `priority` y `divisible`; `completed = status == 'done'`. El `id` se conserva para ubicar la tarea persistida.
+
+Contratos:
+
+- **Motor:** `nextForDay` conserva su firma. Se agrega `RecommendationEngine.nextInSlots(slots, now, tasks, preferences)`, que elige entre huecos ya calculados (por `AvailabilityService`, #9); `nextForDay` lo usa internamente, con el mismo resultado.
+- **Servicio** (`lib/domain/recommendation_service.dart`): `RecommendationService(tasks: TaskRepository, availability: AvailabilityService).nextForDay(day, now)` → `RecommendationResult`:
+  - `RecommendationReady(recommendation)`.
+  - `RecommendationNoTasks`: sin tareas pendientes (ninguna, o todas completadas, sin minutos o vencidas). No calcula disponibilidad.
+  - `RecommendationNoFreeSlots`: hay tareas, pero el día no tiene espacios libres.
+  - `RecommendationNoViableTask`: hay tareas y espacios, pero ninguna cabe.
+  - `RecommendationNeedsPreferences`: el estudiante no configuró sus preferencias (#9).
+  - `RecommendationLoadFailed(source, error)`: falló `tasks`, `preferences`, `classes` o `personalBlocks`; no se recomienda nada. `error` es para registro interno.
+- **Pruebas:** `test/task_item_adapter_test.dart` (mapeo), `test/recommendation_service_test.dart` (integración con repositorios simulados y `AvailabilityService` real: los seis resultados, clases, bloqueos, buffer, fechas límite, duración y prioridades) y `test/recommendation_engine_edge_cases_test.dart` (sesión máxima y equivalencia de `nextInSlots` con `nextForDay` en 3000 casos).
+- **Pendiente:** UI #25 (líder) y flujo completo verificado.
