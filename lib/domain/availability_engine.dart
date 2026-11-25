@@ -1,6 +1,11 @@
 import 'models.dart';
 
 /// Calcula franjas disponibles para un día local. Intervalos semiabiertos [inicio, fin).
+///
+/// Limitación aprobada para el MVP (líder, #9): el buffer se aplica solo
+/// dentro del día calculado. No se extiende al día anterior ni al siguiente:
+/// una clase que termina a las 23:55 no reduce el tiempo libre de las 00:00
+/// del día siguiente, y una que empieza a las 00:05 no afecta al día previo.
 class AvailabilityEngine {
   static List<FreeSlot> calculate({
     required DateTime day,
