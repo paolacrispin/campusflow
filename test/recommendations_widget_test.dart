@@ -1,0 +1,380 @@
+import 'dart:async';
+
+import 'package:dabe_student_planner/app_shell.dart';
+import 'package:dabe_student_planner/data/in_memory_personal_block_repository.dart';
+import 'package:dabe_student_planner/data/in_memory_study_preferences_repository.dart';
+import 'package:dabe_student_planner/data/in_memory_task_repository.dart';
+import 'package:dabe_student_planner/domain/auth_repository.dart';
+import 'package:dabe_student_planner/domain/availability_service.dart';
+import 'package:dabe_student_planner/domain/models.dart' as engine;
+import 'package:dabe_student_planner/domain/models/task_item.dart' as stored;
+import 'package:dabe_student_planner/domain/recommendation_service.dart';
+import 'package:dabe_student_planner/domain/schedule_import.dart';
+import 'package:dabe_student_planner/features/recommendations/recommendations_screen.dart';
+import 'package:dabe_student_planner/features/recommendations/recommendations_controller.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final testNow = DateTime(2026, 11, 30, 10);
+
+class MemorySchedule implements ScheduleRepository {
+  final blocks = <engine.ScheduleBlock>[];
+  @override
+  Future<List<engine.ScheduleBlock>> listForWeek(
+    DateTime referenceDate,
+  ) async =>
+      blocks;
+  @override
+  Future<void> applyConfirmedImport({
+    required DateTime validFrom,
+    required DateTime validUntil,
+    required List<ImportedSubject> subjects,
+    required List<ImportedBlock> blocks,
+  }) async {}
+}
+
+class ResultService extends RecommendationService {
+  ResultService()
+      : super(
+          tasks: InMemoryTaskRepository('test'),
+          availability: AvailabilityService(
+            preferences: InMemoryStudyPreferencesRepository(),
+            classes: MemorySchedule(),
+            personalBlocks: InMemoryPersonalBlockRepository(),
+          ),
+        );
+  final pending = <Completer<RecommendationResult>>[];
+  int calls = 0;
+  @override
+  Future<RecommendationResult> nextForDay({
+    required DateTime day,
+    required DateTime now,
+  }) {
+    calls++;
+    final request = Completer<RecommendationResult>();
+    pending.add(request);
+    return request.future;
+  }
+}
+
+engine.Recommendation sample({int slotEnd = 705, int minutes = 60}) =>
+    engine.Recommendation(
+      task: engine.TaskItem(
+        id: 'persistent-1',
+        title: 'Ensayo sintético',
+        dueAt: DateTime(2026, 12, 1, 18),
+        remainingMinutes: 120,
+        priority: 3,
+      ),
+      slot: engine.FreeSlot(testNow, 615, slotEnd),
+      suggestedMinutes: minutes,
+      reason: 'Prioridad alta. Puedes avanzar hoy.',
+    );
+
+Widget screen(RecommendationService service, {DateTime Function()? clock}) =>
+    MaterialApp(
+      theme: ThemeData(useMaterial3: true),
+      home: Scaffold(
+        body: RecommendationsScreen(
+          service: service,
+          clock: clock ?? () => testNow,
+          onOpenTasks: () {},
+          onOpenAgenda: () {},
+          onConfigurePreferences: () async {},
+        ),
+      ),
+    );
+
+class TestAuth implements AuthRepository {
+  AuthUser? user = const AuthUser('a');
+  final changes = StreamController<AuthUser?>.broadcast();
+  @override
+  AuthUser? get currentUser => user;
+  @override
+  Stream<AuthUser?> get userChanges => changes.stream;
+  @override
+  Future<void> signIn(String email, String password) async {}
+  @override
+  Future<bool> signUp(String email, String password) async => false;
+  @override
+  Future<void> signOut() async {
+    user = null;
+    changes.add(null);
+  }
+}
+
+void main() {
+  testWidgets('muestra carga, tarea, hueco completo y sesión más corta',
+      (tester) async {
+    final service = ResultService();
+    final fixedClock = () => testNow;
+    final page = screen(service, clock: fixedClock);
+    await tester.pumpWidget(page);
+    expect(find.text('Buscando una recomendación…'), findsOneWidget);
+    service.pending.removeAt(0).complete(RecommendationReady(sample()));
+    await tester.pumpAndSettle();
+    expect(find.text('Ensayo sintético'), findsOneWidget);
+    expect(find.text('10:15–11:15 · 60 minutos'), findsOneWidget);
+    expect(
+      find.text('Intervalo disponible: 10:15–11:45 (90 minutos)'),
+      findsOneWidget,
+    );
+    expect(find.text('Prioridad alta. Puedes avanzar hoy.'), findsOneWidget);
+    expect(find.text('Minutos pendientes: 120'), findsOneWidget);
+    expect(find.text('Fecha límite: 01/12/2026 18:00'), findsOneWidget);
+    await tester.pumpWidget(page);
+    expect(service.calls, 1); // rebuild sin consulta
+  });
+
+  testWidgets('seis resultados tipados y reintento sin datos viejos',
+      (tester) async {
+    final cases = <(RecommendationResult, String)>[
+      (const RecommendationNoTasks(), 'No hay tareas pendientes elegibles'),
+      (const RecommendationNoFreeSlots(), 'No hay espacios disponibles'),
+      (const RecommendationNoViableTask(), 'Ninguna tarea pendiente cabe'),
+      (const RecommendationNeedsPreferences(), 'Configura primero'),
+      (
+        RecommendationLoadFailed(
+          RecommendationSource.tasks,
+          StateError('secreto'),
+        ),
+        'No se pudo cargar'
+      ),
+    ];
+    for (final (result, text) in cases) {
+      final service = ResultService();
+      await tester.pumpWidget(screen(service));
+      service.pending.removeAt(0).complete(result);
+      await tester.pumpAndSettle();
+      expect(find.textContaining(text), findsWidgets);
+      expect(find.textContaining('secreto'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+    final service = ResultService();
+    await tester.pumpWidget(screen(service));
+    service.pending.removeAt(0).complete(RecommendationReady(sample()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Actualizar recomendación'));
+    await tester.pump();
+    expect(find.text('Ensayo sintético'), findsNothing);
+    service.pending.removeAt(0).complete(
+          RecommendationLoadFailed(
+            RecommendationSource.classes,
+            Exception('privado'),
+          ),
+        );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reintentar'));
+    await tester.pump();
+    expect(find.text('Buscando una recomendación…'), findsOneWidget);
+  });
+
+  testWidgets('respuesta tardía, cambio de fecha y salida durante carga',
+      (tester) async {
+    final service = ResultService();
+    var now = testNow;
+    final clock = () => now;
+    final page = screen(service, clock: clock);
+    await tester.pumpWidget(page);
+    service.pending.removeAt(0).complete(RecommendationReady(sample()));
+    await tester.pumpAndSettle();
+    now = DateTime(2026, 12, 1, 9);
+    await tester.pumpWidget(screen(service, clock: clock));
+    expect(find.text('Ensayo sintético'), findsNothing);
+    await tester.pump();
+    final nextDay = service.pending.removeAt(0);
+    nextDay.complete(const RecommendationNoTasks());
+    await tester.pumpAndSettle();
+    expect(find.text('Ensayo sintético'), findsNothing);
+    await tester.tap(find.text('Actualizar recomendación'));
+    await tester.pump();
+    final closing = service.pending.removeAt(0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    closing.complete(RecommendationReady(sample()));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  test('el controlador descarta la respuesta anterior', () async {
+    final service = ResultService();
+    final controller = RecommendationsController(service, clock: () => testNow);
+    final first = controller.load();
+    final older = service.pending.removeAt(0);
+    final second = controller.load();
+    final newer = service.pending.removeAt(0);
+    newer.complete(const RecommendationNoTasks());
+    await second;
+    older.complete(RecommendationReady(sample()));
+    await first;
+    expect(controller.result, isA<RecommendationNoTasks>());
+    controller.dispose();
+  });
+
+  testWidgets(
+      'servicio real, tareas persistidas y recarga tras volver de Tareas',
+      (tester) async {
+    final auth = TestAuth();
+    addTearDown(auth.changes.close);
+    final tasks = InMemoryTaskRepository('a');
+    final prefs = InMemoryStudyPreferencesRepository(
+      const engine.StudyPreferences(
+        startMinute: 615,
+        endMinute: 705,
+        minSessionMinutes: 20,
+        bufferMinutes: 0,
+      ),
+    );
+    final classes = MemorySchedule();
+    final availability = AvailabilityService(
+      preferences: prefs,
+      classes: classes,
+      personalBlocks: InMemoryPersonalBlockRepository(),
+    );
+    await tasks.createTask(
+      stored.TaskItem(
+        id: '',
+        userId: 'a',
+        title: 'Tarea real',
+        dueAt: DateTime(2026, 12, 1),
+        estimatedMinutes: 120,
+        remainingMinutes: 120,
+        priority: 3,
+      ),
+    );
+    await tester.pumpWidget(
+      StudentPlannerApp(
+        repository: auth,
+        scheduleBuilder: (_) => const SizedBox.shrink(),
+        taskRepositoryFactory: (_) => tasks,
+        studyPreferencesRepositoryFactory: (_) => prefs,
+        recommendationServiceFactory: (_, repo, __) =>
+            RecommendationService(tasks: repo, availability: availability),
+        clock: () => testNow,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Tarea real'), findsOneWidget);
+    expect(find.text('10:15–11:45 · 90 minutos'), findsOneWidget);
+    final original = (await tasks.getTasks()).single;
+    expect(original.remainingMinutes, 120);
+    await tester.tap(find.text('Tareas').last);
+    await tester.pumpAndSettle();
+    await tasks.toggleTaskCompleted(original.id, true);
+    await tester.tap(find.text('Hoy').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('No hay tareas pendientes elegibles'),
+      findsOneWidget,
+    );
+    expect((await tasks.getTasks()).single.remainingMinutes, 120);
+  });
+
+  testWidgets('preferencias pendientes se configuran y Hoy recalcula',
+      (tester) async {
+    final auth = TestAuth();
+    addTearDown(auth.changes.close);
+    final tasks = InMemoryTaskRepository('a');
+    final prefs = InMemoryStudyPreferencesRepository();
+    await tasks.createTask(stored.TaskItem(
+      id: '',
+      userId: 'a',
+      title: 'Proyecto sintético',
+      dueAt: DateTime(2026, 12, 2),
+      estimatedMinutes: 45,
+      remainingMinutes: 45,
+    ),);
+    final availability = AvailabilityService(
+      preferences: prefs,
+      classes: MemorySchedule(),
+      personalBlocks: InMemoryPersonalBlockRepository(),
+    );
+    await tester.pumpWidget(StudentPlannerApp(
+      repository: auth,
+      scheduleBuilder: (_) => const SizedBox.shrink(),
+      taskRepositoryFactory: (_) => tasks,
+      studyPreferencesRepositoryFactory: (_) => prefs,
+      recommendationServiceFactory: (_, repo, __) =>
+          RecommendationService(tasks: repo, availability: availability),
+      clock: () => testNow,
+    ),);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Configura primero'), findsOneWidget);
+    await tester.tap(find.text('Configurar preferencias'));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), '10:00');
+    await tester.enterText(fields.at(1), '12:00');
+    await tester.enterText(fields.at(2), '20');
+    await tester.enterText(fields.at(3), '0');
+    await tester.ensureVisible(find.text('Guardar preferencias'));
+    await tester.tap(find.text('Guardar preferencias'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Proyecto sintético'), findsOneWidget);
+  });
+
+  testWidgets('viewport móvil y fin de intervalo a 24:00', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final service = ResultService();
+    await tester.pumpWidget(screen(service));
+    service.pending
+        .removeAt(0)
+        .complete(RecommendationReady(sample(slotEnd: 1440)));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.textContaining('Intervalo disponible:'));
+    expect(find.text('Intervalo disponible: 10:15–24:00 (825 minutos)'),
+        findsOneWidget,);
+    expect(find.text('10:15–11:15 · 60 minutos'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('cambio de usuario descarta la recomendación privada',
+      (tester) async {
+    final auth = TestAuth();
+    addTearDown(auth.changes.close);
+    final ownTasks = InMemoryTaskRepository('a');
+    await ownTasks.createTask(stored.TaskItem(
+      id: '',
+      userId: 'a',
+      title: 'Solo de A',
+      dueAt: DateTime(2026, 12, 2),
+      estimatedMinutes: 40,
+      remainingMinutes: 40,
+    ),);
+    final ownPrefs = InMemoryStudyPreferencesRepository(
+      const engine.StudyPreferences(
+          startMinute: 600,
+          endMinute: 720,
+          minSessionMinutes: 20,
+          bufferMinutes: 0,),
+    );
+    await tester.pumpWidget(StudentPlannerApp(
+      repository: auth,
+      scheduleBuilder: (_) => const SizedBox.shrink(),
+      taskRepositoryFactory: (id) =>
+          id == 'a' ? ownTasks : InMemoryTaskRepository(id),
+      studyPreferencesRepositoryFactory: (id) =>
+          id == 'a' ? ownPrefs : InMemoryStudyPreferencesRepository(),
+      recommendationServiceFactory: (_, tasks, prefs) => RecommendationService(
+        tasks: tasks,
+        availability: AvailabilityService(
+            preferences: prefs,
+            classes: MemorySchedule(),
+            personalBlocks: InMemoryPersonalBlockRepository(),),
+      ),
+      clock: () => testNow,
+    ),);
+    await tester.pumpAndSettle();
+    expect(find.text('Solo de A'), findsOneWidget);
+    auth.user = const AuthUser('b');
+    auth.changes.add(auth.user);
+    await tester.pumpAndSettle();
+    expect(find.text('Solo de A'), findsNothing);
+    expect(find.textContaining('No hay tareas pendientes elegibles'),
+        findsOneWidget,);
+  });
+}
