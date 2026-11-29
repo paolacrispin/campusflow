@@ -2,20 +2,25 @@ import 'package:flutter/material.dart';
 
 import 'data/in_memory_task_repository.dart';
 import 'data/in_memory_subject_repository.dart';
+import 'data/in_memory_study_preferences_repository.dart';
 import 'domain/auth_repository.dart';
 import 'domain/repositories/task_repository.dart';
 import 'domain/repositories/subject_repository.dart';
+import 'domain/repositories/study_preferences_repository.dart';
 import 'features/auth/auth_gate.dart';
 import 'features/tasks/tasks_controller.dart';
 import 'features/tasks/tasks_screen.dart';
 import 'features/subjects/subjects_controller.dart';
 import 'features/subjects/subjects_screen.dart';
+import 'features/study_preferences/study_preferences_screen.dart';
 
 class StudentPlannerApp extends StatelessWidget {
   final AuthRepository repository;
   final TaskRepository Function(String userId)? taskRepositoryFactory;
   final SubjectRepository Function(String userId, TaskRepository tasks)?
-  subjectRepositoryFactory;
+      subjectRepositoryFactory;
+  final StudyPreferencesRepository Function(String userId)?
+      studyPreferencesRepositoryFactory;
   final WidgetBuilder scheduleBuilder;
   final WidgetBuilder? agendaBuilder;
   const StudentPlannerApp({
@@ -25,6 +30,7 @@ class StudentPlannerApp extends StatelessWidget {
     this.agendaBuilder,
     this.taskRepositoryFactory,
     this.subjectRepositoryFactory,
+    this.studyPreferencesRepositoryFactory,
   });
 
   @override
@@ -49,10 +55,11 @@ class StudentPlannerApp extends StatelessWidget {
             scheduleBuilder: scheduleBuilder,
             agendaBuilder: agendaBuilder,
             taskRepository: tasks,
-            subjectRepository:
-                (subjectRepositoryFactory ??
+            subjectRepository: (subjectRepositoryFactory ??
                 (String id, TaskRepository tasks) =>
                     InMemorySubjectRepository(id, tasks))(userId, tasks),
+            studyPreferencesRepository: (studyPreferencesRepositoryFactory ??
+                (_) => InMemoryStudyPreferencesRepository())(userId),
           );
         },
       ),
@@ -64,6 +71,7 @@ class StarterHome extends StatefulWidget {
   final String userId;
   final TaskRepository taskRepository;
   final SubjectRepository subjectRepository;
+  final StudyPreferencesRepository studyPreferencesRepository;
   final WidgetBuilder scheduleBuilder;
   final WidgetBuilder? agendaBuilder;
   const StarterHome({
@@ -71,6 +79,7 @@ class StarterHome extends StatefulWidget {
     required this.userId,
     required this.taskRepository,
     required this.subjectRepository,
+    required this.studyPreferencesRepository,
     required this.scheduleBuilder,
     this.agendaBuilder,
   });
@@ -104,46 +113,65 @@ class _StarterHomeState extends State<StarterHome> {
       appBar: AppBar(title: const Text('DABE · Student Planner')),
       body: selectedIndex == 4
           ? (widget.agendaBuilder?.call(context) ??
-                const Center(child: Text('Agenda no disponible.')))
+              const Center(child: Text('Agenda no disponible.')))
           : selectedIndex == 3
-          ? widget.scheduleBuilder(context)
-          : selectedIndex == 2
-          ? SubjectsScreen(controller: _subjects, userId: widget.userId)
-          : selectedIndex == 1
-          ? TasksScreen(
-              controller: _tasks,
-              userId: widget.userId,
-              subjectRepository: widget.subjectRepository,
-            )
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 580),
-                child: ListView(
-                  padding: const EdgeInsets.all(20),
-                  children: [
-                    const Chip(
-                      label: Text('ESQUELETO · No es el MVP funcional'),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      _labels[selectedIndex],
-                      style: Theme.of(context).textTheme.headlineMedium,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(_messages[selectedIndex]),
-                    const SizedBox(height: 20),
-                    const Card(
-                      child: Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text(
-                          'Tu sesión está activa. Puedes gestionar tus asignaturas e importar tu horario en la pestaña Horario.',
+              ? widget.scheduleBuilder(context)
+              : selectedIndex == 2
+                  ? SubjectsScreen(controller: _subjects, userId: widget.userId)
+                  : selectedIndex == 1
+                      ? TasksScreen(
+                          controller: _tasks,
+                          userId: widget.userId,
+                          subjectRepository: widget.subjectRepository,
+                        )
+                      : Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 580),
+                            child: ListView(
+                              padding: const EdgeInsets.all(20),
+                              children: [
+                                const Chip(
+                                  label: Text(
+                                    'ESQUELETO · No es el MVP funcional',
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  _labels[selectedIndex],
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineMedium,
+                                ),
+                                const SizedBox(height: 12),
+                                Text(_messages[selectedIndex]),
+                                const SizedBox(height: 20),
+                                FilledButton.tonalIcon(
+                                  onPressed: () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => StudyPreferencesScreen(
+                                        repository:
+                                            widget.studyPreferencesRepository,
+                                      ),
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.tune),
+                                  label: const Text(
+                                    'Configurar preferencias de estudio',
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                const Card(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(16),
+                                    child: Text(
+                                      'Tu sesión está activa. Puedes gestionar tus asignaturas e importar tu horario en la pestaña Horario.',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
         onDestinationSelected: (index) => setState(() => selectedIndex = index),

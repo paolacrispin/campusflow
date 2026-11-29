@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dabe_student_planner/app_shell.dart';
 import 'package:dabe_student_planner/domain/auth_repository.dart';
 import 'package:dabe_student_planner/data/in_memory_task_repository.dart';
+import 'package:dabe_student_planner/data/in_memory_study_preferences_repository.dart';
 import 'package:dabe_student_planner/domain/models/task_item.dart';
 
 class FakeAuth implements AuthRepository {
@@ -127,6 +128,32 @@ void main() {
     await tester.tap(find.text('Agenda'));
     await tester.pumpAndSettle();
     expect(find.text('Agenda sintética'), findsOneWidget);
+  });
+  testWidgets('Hoy abre preferencias y guarda en el repositorio inyectado',
+      (tester) async {
+    final auth = FakeAuth(const AuthUser('user-a'));
+    addTearDown(auth.changes.close);
+    final preferences = InMemoryStudyPreferencesRepository();
+    await tester.pumpWidget(
+      StudentPlannerApp(
+        repository: auth,
+        scheduleBuilder: (_) => const SizedBox.shrink(),
+        studyPreferencesRepositoryFactory: (_) => preferences,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Configurar preferencias de estudio'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Configuración pendiente'), findsOneWidget);
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), '08:00');
+    await tester.enterText(fields.at(1), '22:00');
+    await tester.enterText(fields.at(2), '20');
+    await tester.enterText(fields.at(3), '0');
+    await tester.ensureVisible(find.text('Guardar preferencias'));
+    await tester.tap(find.text('Guardar preferencias'));
+    await tester.pumpAndSettle();
+    expect((await preferences.getStudyPreferences())!.bufferMinutes, 0);
   });
   testWidgets('cambiar de usuario retira las tareas de la sesión anterior',
       (tester) async {
