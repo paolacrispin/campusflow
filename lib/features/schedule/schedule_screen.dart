@@ -6,7 +6,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../data/supabase_schedule_repository.dart';
 import '../../domain/schedule_import.dart';
 import '../../domain/repositories/manual_class_repository.dart';
+import '../../domain/repositories/personal_block_repository.dart';
 import '../../domain/repositories/subject_repository.dart';
+import '../personal_blocks/personal_blocks_section.dart';
 import 'confirm_import_use_case.dart';
 import 'import_review_controller.dart';
 import 'import_review_models.dart';
@@ -37,6 +39,7 @@ class ScheduleScreen extends StatefulWidget {
     this.repository,
     this.loadSavedBlocks,
     this.manualClassRepository,
+    this.personalBlockRepository,
     this.subjectRepository,
   });
 
@@ -45,6 +48,7 @@ class ScheduleScreen extends StatefulWidget {
   final ScheduleRepository? repository;
   final Future<List<dynamic>> Function()? loadSavedBlocks;
   final ManualClassRepository? manualClassRepository;
+  final PersonalBlockRepository? personalBlockRepository;
   final SubjectRepository? subjectRepository;
 
   @override
@@ -65,8 +69,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   @override
   void initState() {
     super.initState();
-    repository =
-        widget.repository ??
+    repository = widget.repository ??
         SupabaseScheduleRepository(Supabase.instance.client);
     loadSchedule();
   }
@@ -77,8 +80,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       final blocks = loader != null
           ? await loader()
           : repository is SupabaseScheduleRepository
-          ? await (repository as SupabaseScheduleRepository).getScheduleBlocks()
-          : <dynamic>[];
+              ? await (repository as SupabaseScheduleRepository)
+                  .getScheduleBlocks()
+              : <dynamic>[];
       if (mounted) setState(() => savedBlocks = blocks);
     } catch (_) {
       if (mounted)
@@ -320,9 +324,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             onPressed: busy || saving
                 ? null
                 : () => setState(() {
-                    draft = null;
-                    status = ImportStatus.empty;
-                  }),
+                      draft = null;
+                      status = ImportStatus.empty;
+                    }),
             child: const Text('Cancelar importación'),
           ),
         ],
@@ -339,6 +343,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             repository: widget.manualClassRepository!,
             subjectRepository: widget.subjectRepository!,
           ),
+          const SizedBox(height: 24),
+        ],
+        if (widget.personalBlockRepository != null) ...[
+          PersonalBlocksSection(repository: widget.personalBlockRepository!),
           const SizedBox(height: 24),
         ],
         Text(
