@@ -149,6 +149,12 @@ class _WeeklyAgendaScreenState extends State<WeeklyAgendaScreen> {
               onPressed: () => _moveWeek(1),
               icon: const Icon(Icons.chevron_right),
             ),
+            IconButton(
+              key: const ValueKey('refresh-agenda'),
+              tooltip: 'Actualizar agenda',
+              onPressed: () => _controller.load(_monday),
+              icon: const Icon(Icons.refresh),
+            ),
           ],
         ),
         if (_controller.loading) ...[
@@ -215,20 +221,20 @@ class _WeeklyAgendaScreenState extends State<WeeklyAgendaScreen> {
     List<PersonalBlock> blocks,
     AvailabilityResult? result,
   ) {
+    final now = _now();
+    final isPast = day.isBefore(DateTime(now.year, now.month, now.day));
     final items = <(int, int, Widget)>[
       for (final block in classes.where((b) => b.weekday == day.weekday))
         (block.startMinute, 0, _classCard(block)),
       for (final block in blocks.where((b) => b.weekday == day.weekday))
         (block.startMinute, 1, _blockCard(block)),
-      if (result is AvailabilityReady)
+      if (result is AvailabilityReady && !isPast)
         for (final slot in result.slots)
           (slot.startMinute, 2, _slotCard(day, slot)),
     ]..sort((a, b) {
         final order = a.$1.compareTo(b.$1);
         return order != 0 ? order : a.$2.compareTo(b.$2);
       });
-    final now = _now();
-    final isPast = day.isBefore(DateTime(now.year, now.month, now.day));
     final total = result is AvailabilityReady
         ? result.slots.fold<int>(0, (sum, slot) => sum + slot.minutes)
         : null;

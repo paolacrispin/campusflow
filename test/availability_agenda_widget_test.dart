@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:dabe_student_planner/data/in_memory_personal_block_repository.dart';
 import 'package:dabe_student_planner/data/in_memory_study_preferences_repository.dart';
+import 'package:dabe_student_planner/app_shell.dart';
+import 'package:dabe_student_planner/domain/auth_repository.dart';
 import 'package:dabe_student_planner/domain/availability_service.dart';
 import 'package:dabe_student_planner/domain/models.dart';
 import 'package:dabe_student_planner/domain/repositories/personal_block_repository.dart';
@@ -13,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 class MemoryClasses implements ScheduleRepository {
   List<ScheduleBlock> blocks = [];
   bool fail = false;
+  bool failFirstOnly = false;
   Completer<List<ScheduleBlock>>? pending;
   Future<List<ScheduleBlock>> Function(DateTime)? loadOverride;
   int calls = 0;
@@ -20,7 +23,9 @@ class MemoryClasses implements ScheduleRepository {
   @override
   Future<List<ScheduleBlock>> listForWeek(DateTime day) {
     calls++;
-    if (fail) throw StateError('synthetic classes error');
+    if (fail || failFirstOnly && calls == 1) {
+      throw StateError('synthetic classes error');
+    }
     if (loadOverride != null) return loadOverride!(day);
     return pending?.future ?? Future.value(blocks);
   }
@@ -36,9 +41,14 @@ class MemoryClasses implements ScheduleRepository {
 
 class MemoryBlocks extends InMemoryPersonalBlockRepository {
   bool fail = false;
+  bool failFirstOnly = false;
+  int calls = 0;
   @override
   Future<List<PersonalBlock>> getPersonalBlocks() {
-    if (fail) throw StateError('synthetic blocks error');
+    calls++;
+    if (fail || failFirstOnly && calls == 1) {
+      throw StateError('synthetic blocks error');
+    }
     return super.getPersonalBlocks();
   }
 }
@@ -46,10 +56,31 @@ class MemoryBlocks extends InMemoryPersonalBlockRepository {
 class MemoryPreferences extends InMemoryStudyPreferencesRepository {
   MemoryPreferences(super.value);
   bool fail = false;
+  int calls = 0;
   @override
   Future<StudyPreferences?> getStudyPreferences() {
+    calls++;
     if (fail) throw StateError('synthetic preferences error');
     return super.getStudyPreferences();
+  }
+}
+
+class MemoryAuth implements AuthRepository {
+  MemoryAuth(this.user);
+  AuthUser? user;
+  final changes = StreamController<AuthUser?>.broadcast();
+  @override
+  AuthUser? get currentUser => user;
+  @override
+  Stream<AuthUser?> get userChanges => changes.stream;
+  @override
+  Future<void> signIn(String email, String password) async {}
+  @override
+  Future<bool> signUp(String email, String password) async => false;
+  @override
+  Future<void> signOut() async {
+    user = null;
+    changes.add(null);
   }
 }
 
@@ -292,6 +323,28 @@ void main() {
     }
   });
 
+  testWidgets('fallo parcial de vista bloquea huecos aunque servicio lea bien',
+      (tester) async {
+    for (final source in ['classes', 'blocks']) {
+      final classes = MemoryClasses()..blocks = [academic('present', 540, 600)];
+      final blocks = MemoryBlocks();
+      await blocks.createPersonalBlock(personal('x', 'Ocupado', 660, 720));
+      if (source == 'classes') classes.failFirstOnly = true;
+      if (source == 'blocks') blocks.failFirstOnly = true;
+      await mount(tester, classes, blocks, MemoryPreferences(study));
+      expect(find.text('Espacio disponible para estudiar'), findsNothing);
+      expect(find.textContaining('Disponibilidad no calculada.'), findsWidgets);
+      if (source == 'classes') {
+        expect(find.text('Bloqueo personal · Ocupado'), findsOneWidget);
+      } else {
+        expect(
+          find.byKey(const ValueKey('agenda-class-present')),
+          findsOneWidget,
+        );
+      }
+    }
+  });
+
   testWidgets('respuesta tardía y salida no actualizan otra sesión',
       (tester) async {
     final old = MemoryClasses()..pending = Completer<List<ScheduleBlock>>();
@@ -321,6 +374,163 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('agenda-class-old')), findsNothing);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('recarga usa reloj nuevo y actualiza intervalos y total',
+      (tester) async {
+    var now = DateTime(2026, 11, 30, 8);
+    final classes = MemoryClasses();
+    final blocks = MemoryBlocks();
+    final preferences = MemoryPreferences(study);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WeeklyAgendaScreen(
+            repository: classes,
+            personalBlockRepository: blocks,
+            availabilityService: AvailabilityService(
+              preferences: preferences,
+              classes: classes,
+              personalBlocks: blocks,
+            ),
+            clock: () => now,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('960 minutos disponibles para estudiar'), findsWidgets);
+    now = DateTime(2026, 11, 30, 8, 30, 1);
+    await tester.tap(find.byKey(const ValueKey('refresh-agenda')));
+    await tester.pumpAndSettle();
+    expect(find.text('929 minutos disponibles para estudiar'), findsOneWidget);
+    expect(find.textContaining('08:31–24:00 · 929 minutos'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('agenda-free-2026-11-30-480')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('una reconstrucción no repite las 23 lecturas semanales',
+      (tester) async {
+    final classes = MemoryClasses();
+    final blocks = MemoryBlocks();
+    final preferences = MemoryPreferences(study);
+    final service = AvailabilityService(
+      preferences: preferences,
+      classes: classes,
+      personalBlocks: blocks,
+    );
+    final rebuild = ValueNotifier<int>(0);
+    addTearDown(rebuild.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ValueListenableBuilder<int>(
+            valueListenable: rebuild,
+            builder: (_, __, ___) => WeeklyAgendaScreen(
+              repository: classes,
+              personalBlockRepository: blocks,
+              availabilityService: service,
+              clock: () => monday,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect((preferences.calls, classes.calls, blocks.calls), (7, 8, 8));
+    rebuild.value++;
+    await tester.pumpAndSettle();
+    expect((preferences.calls, classes.calls, blocks.calls), (7, 8, 8));
+  });
+
+  testWidgets('regresar de Horario recarga clases y bloqueos modificados',
+      (tester) async {
+    final auth = MemoryAuth(const AuthUser('user-a'));
+    addTearDown(auth.changes.close);
+    final classes = MemoryClasses();
+    final blocks = MemoryBlocks();
+    final preferences = MemoryPreferences(study);
+    final service = AvailabilityService(
+      preferences: preferences,
+      classes: classes,
+      personalBlocks: blocks,
+    );
+    await tester.pumpWidget(
+      StudentPlannerApp(
+        repository: auth,
+        scheduleBuilder: (_) => Center(
+          child: FilledButton(
+            onPressed: () async {
+              classes.blocks = [academic('changed', 540, 600)];
+              await blocks
+                  .createPersonalBlock(personal('x', 'Cambio', 660, 720));
+            },
+            child: const Text('Modificar horario'),
+          ),
+        ),
+        agendaBuilder: (_) => WeeklyAgendaScreen(
+          repository: classes,
+          personalBlockRepository: blocks,
+          availabilityService: service,
+          clock: () => monday,
+        ),
+      ),
+    );
+    await tester.tap(find.text('Agenda'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('agenda-class-changed')), findsNothing);
+    await tester.tap(find.text('Horario'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Modificar horario'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Agenda'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('agenda-class-changed')), findsOneWidget);
+    expect(find.text('Bloqueo personal · Cambio'), findsOneWidget);
+    expect(find.text('820 minutos disponibles para estudiar'), findsOneWidget);
+  });
+
+  testWidgets('cambio real de usuario descarta una carga pendiente',
+      (tester) async {
+    final auth = MemoryAuth(const AuthUser('user-a'));
+    addTearDown(auth.changes.close);
+    final first = MemoryClasses()..pending = Completer<List<ScheduleBlock>>();
+    final second = MemoryClasses()..blocks = [academic('second', 540, 600)];
+    final blocks = MemoryBlocks();
+    final preferences = MemoryPreferences(study);
+    await tester.pumpWidget(
+      StudentPlannerApp(
+        repository: auth,
+        scheduleBuilder: (_) => const SizedBox.shrink(),
+        agendaBuilder: (_) {
+          final classes = auth.currentUser?.id == 'user-a' ? first : second;
+          return WeeklyAgendaScreen(
+            repository: classes,
+            personalBlockRepository: blocks,
+            availabilityService: AvailabilityService(
+              preferences: preferences,
+              classes: classes,
+              personalBlocks: blocks,
+            ),
+            clock: () => monday,
+          );
+        },
+      ),
+    );
+    await tester.tap(find.text('Agenda'));
+    await tester.pump();
+    auth.user = const AuthUser('user-b');
+    auth.changes.add(auth.user);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Agenda'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('agenda-class-second')), findsOneWidget);
+    first.pending!.complete([academic('first', 480, 540)]);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('agenda-class-first')), findsNothing);
+    expect(find.byKey(const ValueKey('agenda-class-second')), findsOneWidget);
   });
 
   testWidgets('viewport móvil permite navegar sin desbordar', (tester) async {

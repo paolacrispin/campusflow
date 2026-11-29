@@ -15,6 +15,11 @@
 ## ADR-005 — Agentes bajo contratos y PR
 **Estado:** propuesta. **Motivo:** permitir desarrollo paralelo sin divergencia. **Consecuencia:** revisiones humanas, cambios arquitectónicos requieren visto bueno de líder.
 
+## ADR-006 — Propuesta: instantánea semanal para disponibilidad HU-08
+**Estado:** propuesta para revisión; no implementada. **Motivo:** la agenda actual llama `AvailabilityService.freeSlotsForDay()` siete veces en paralelo. Cada llamada lee preferencias, clases y bloqueos en secuencia; además, la vista lee clases y bloqueos una vez. Con preferencias configuradas son hasta 23 lecturas por carga semanal (7 + 8 + 8), aunque `build` no consulta repositorios. Cambiar de pestaña y volver a Agenda inicia otra carga.
+
+**Propuesta:** incorporar en una revisión aprobada un caso de uso de disponibilidad semanal que lea cada fuente una vez, mantenga una instantánea consistente para los siete días y llame a `AvailabilityEngine.calculate` para cada fecha local con el mismo reloj inyectado. La interfaz seguiría presentando clases y bloqueos originales; nunca usaría el `ScheduleBlock` adaptado de un bloqueo como clase. La carga debe invalidarse al cambiar de semana, preferencias, horarios, bloqueos o sesión. Si falla cualquier fuente necesaria para calcular, no publicar huecos; conservar por separado los datos válidos de la vista. Medir primero la latencia autenticada en Supabase de desarrollo y comparar con el flujo actual. No cambiar `AvailabilityService`, `RecommendationService` ni sus contratos hasta aprobar el diseño.
+
 ## Riesgos priorizados
 | Riesgo | Severidad | Mitigación | Señal de alerta |
 |---|---|---|---|
