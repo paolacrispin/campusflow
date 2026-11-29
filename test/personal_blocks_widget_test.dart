@@ -176,6 +176,31 @@ void main() {
     expect(await repository.getPersonalBlocks(), isEmpty);
   });
 
+  testWidgets('selector abre con fechas escritas fuera de 1900–2100',
+      (tester) async {
+    await _show(tester, InMemoryPersonalBlockRepository());
+    await tester.tap(find.byKey(const ValueKey('new-personal-block')));
+    await tester.pumpAndSettle();
+
+    for (final (fieldKey, value) in [
+      ('block-from', '1800-06-15'),
+      ('block-until', '2200-06-15'),
+    ]) {
+      final field = find.byKey(ValueKey(fieldKey));
+      await tester.enterText(field, value);
+      await tester.ensureVisible(field);
+      await tester.tap(
+        find.descendant(of: field, matching: find.byType(IconButton)),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      Navigator.of(tester.element(find.byType(DatePickerDialog))).pop();
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextFormField>(field).controller!.text, value);
+    }
+  });
+
   testWidgets('error de carga ofrece reintentar sin detalles internos',
       (tester) async {
     await _show(tester, _FailingRepository());

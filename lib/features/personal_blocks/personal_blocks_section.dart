@@ -232,11 +232,19 @@ class _PersonalBlockFormState extends State<_PersonalBlockForm> {
   }
 
   Future<void> _pickDate(TextEditingController target) async {
+    final firstDate = DateTime(1900);
+    final lastDate = DateTime(2100);
+    final enteredDate = _parseDate(target.text) ?? DateTime.now();
+    final initialDate = enteredDate.isBefore(firstDate)
+        ? firstDate
+        : enteredDate.isAfter(lastDate)
+            ? lastDate
+            : enteredDate;
     final selected = await showDatePicker(
       context: context,
-      firstDate: DateTime(1900),
-      lastDate: DateTime(2100),
-      initialDate: _parseDate(target.text) ?? DateTime.now(),
+      firstDate: firstDate,
+      lastDate: lastDate,
+      initialDate: initialDate,
       helpText: target == _from ? 'Inicio de vigencia' : 'Fin de vigencia',
     );
     if (selected != null && mounted)
