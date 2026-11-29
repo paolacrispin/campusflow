@@ -9,8 +9,10 @@ import 'data/supabase_personal_block_repository.dart';
 import 'data/supabase_schedule_repository.dart';
 import 'data/supabase_study_preferences_repository.dart';
 import 'app_shell.dart';
+import 'domain/availability_service.dart';
 import 'features/agenda/weekly_agenda_screen.dart';
 import 'features/schedule/schedule_screen.dart';
+import 'features/study_preferences/study_preferences_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,20 +28,44 @@ Future<void> main() async {
   try {
     await Supabase.initialize(url: url, publishableKey: key);
     final client = Supabase.instance.client;
+    final auth = SupabaseAuthRepository(client);
+    final preferences = SupabaseStudyPreferencesRepository(client);
+    final classes = SupabaseScheduleRepository(client);
+    final personalBlocks = SupabasePersonalBlockRepository(client);
+    final availability = AvailabilityService(
+      preferences: preferences,
+      classes: classes,
+      personalBlocks: personalBlocks,
+    );
     runApp(
       StudentPlannerApp(
-        repository: SupabaseAuthRepository(client),
+        repository: auth,
         taskRepositoryFactory: (_) => SupabaseTaskRepository(client),
         subjectRepositoryFactory: (_, __) => SupabaseSubjectRepository(client),
-        studyPreferencesRepositoryFactory: (_) =>
-            SupabaseStudyPreferencesRepository(client),
+        studyPreferencesRepositoryFactory: (_) => preferences,
         scheduleBuilder: (_) => ScheduleScreen(
           manualClassRepository: SupabaseManualClassRepository(client),
-          personalBlockRepository: SupabasePersonalBlockRepository(client),
+          personalBlockRepository: personalBlocks,
           subjectRepository: SupabaseSubjectRepository(client),
         ),
-        agendaBuilder: (_) =>
-            WeeklyAgendaScreen(repository: SupabaseScheduleRepository(client)),
+        agendaBuilder: (_) => WeeklyAgendaScreen(
+          repository: classes,
+          personalBlockRepository: personalBlocks,
+          availabilityService: availability,
+          onConfigurePreferences: (context) async {
+            final userId = auth.currentUser?.id;
+            if (userId == null) return;
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => StudyPreferencesScreen(
+                  repository: preferences,
+                  authRepository: auth,
+                  userId: userId,
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   } catch (e) {
