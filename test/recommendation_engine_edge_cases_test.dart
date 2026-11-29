@@ -116,10 +116,20 @@ void main() {
   });
 
   group('duración', () {
-    test('indivisible: cabe justa o no se sugiere', () {
-      final exact = _next([_task('a', remaining: 300, divisible: false)])!;
-      expect(exact.suggestedMinutes, 300);
-      expect(_next([_task('a', remaining: 301, divisible: false)]), isNull);
+    test('indivisible: cabe justa en el hueco o no se sugiere', () {
+      final schedule = [_busy(540, 780)]; // Único hueco: 08:00–09:00.
+      final exact = _next(
+        [_task('a', divisible: false)],
+        schedule: schedule,
+      )!;
+      expect(exact.suggestedMinutes, 60);
+      expect(
+        _next(
+          [_task('a', remaining: 61, divisible: false)],
+          schedule: schedule,
+        ),
+        isNull,
+      );
     });
 
     test('indivisible usa un hueco posterior si no cabe en el primero', () {
@@ -165,11 +175,74 @@ void main() {
     test('sí permite terminar una tarea más corta que la sesión mínima', () {
       expect(_next([_task('a', remaining: 10)])!.suggestedMinutes, 10);
     });
+  });
 
-    // Comportamiento vigente, no necesariamente deseado.
-    // TODO(líder): decidir si hay una duración máxima por sesión.
-    test('no hay duración máxima por sesión', () {
-      expect(_next([_task('a', remaining: 600)])!.suggestedMinutes, 300);
+  // Decisión de la líder (#10): máximo de 90 minutos por sesión recomendada.
+  group('duración máxima de 90 minutos', () {
+    test('la constante es 90', () {
+      expect(RecommendationEngine.maxSessionMinutes, 90);
+    });
+
+    test('divisible: sesión parcial de 90 aunque el hueco sea mayor', () {
+      final result = _next([_task('a', remaining: 600)])!; // Hueco de 300.
+      expect(result.suggestedMinutes, 90);
+      expect(result.reason, endsWith('Puedes avanzar 90 de 600 minutos.'));
+    });
+
+    test('divisible de 90 o menos: se termina en una sesión', () {
+      expect(_next([_task('a', remaining: 90)])!.suggestedMinutes, 90);
+      expect(
+        _next([_task('a', remaining: 90)])!.reason,
+        endsWith('En 90 minutos puedes terminarla.'),
+      );
+    });
+
+    test('el hueco o la fecha límite pueden acortar por debajo de 90', () {
+      expect(
+        _next([_task('a', remaining: 600)], schedule: [_busy(540, 780)])!
+            .suggestedMinutes,
+        60,
+      );
+      expect(
+        _next([_task('a', remaining: 600, due: DateTime(2026, 11, 2, 8, 45))])!
+            .suggestedMinutes,
+        45,
+      );
+    });
+
+    test('indivisible de exactamente 90: se sugiere', () {
+      expect(
+        _next([_task('a', remaining: 90, divisible: false)])!.suggestedMinutes,
+        90,
+      );
+    });
+
+    // TODO(líder): confirmar que una indivisible > 90 nunca se recomienda.
+    test('indivisible de más de 90: nunca se sugiere, aunque quepa el hueco',
+        () {
+      expect(_next([_task('a', remaining: 91, divisible: false)]), isNull);
+      expect(_next([_task('a', remaining: 300, divisible: false)]), isNull);
+      // Tampoco con todo el día libre.
+      expect(
+        RecommendationEngine.nextForDay(
+          day: _monday,
+          now: _eight,
+          schedule: const [],
+          tasks: [_task('a', remaining: 120, divisible: false)],
+          preferences: const StudyPreferences(startMinute: 0, endMinute: 1440),
+        ),
+        isNull,
+      );
+    });
+
+    test('una indivisible > 90 no impide sugerir otra viable', () {
+      expect(
+        _id([
+          _task('grande', remaining: 120, divisible: false, priority: 3),
+          _task('viable', priority: 1),
+        ]),
+        'viable',
+      );
     });
   });
 
@@ -206,8 +279,8 @@ void main() {
       expect(utc.reason, local.reason);
     });
 
-    // Política v0: primer hueco que admite alguna tarea.
-    // TODO(líder): confirmar que se prefiere a esperar por una más urgente.
+    // Política v0 aprobada por la líder (#10): primer hueco que admite alguna
+    // tarea. Sujeta a evaluación durante las pruebas con estudiantes.
     test('usa el primer hueco aunque una urgente solo quepa después', () {
       final result = _next(
         [
@@ -251,8 +324,9 @@ void main() {
     });
 
     test('terminar una tarea suma frente a dejarla a medias', () {
+      // Ambas usan 90 minutos; solo "b" termina.
       expect(
-        _id([_task('a', remaining: 600), _task('b', remaining: 300)]),
+        _id([_task('a', remaining: 120), _task('b', remaining: 90)]),
         'b',
       );
     });
@@ -289,7 +363,10 @@ void main() {
 
     test('usa los plazos del ranking, con sus bordes', () {
       String at(int hours, int minutes) => reason(
-            _task('a', due: _eight.add(Duration(hours: hours, minutes: minutes))),
+            _task(
+              'a',
+              due: _eight.add(Duration(hours: hours, minutes: minutes)),
+            ),
           );
       expect(at(24, 0), contains('Vence en 24 horas o menos.'));
       expect(at(24, 1), contains('Vence en 3 días o menos.'));
@@ -377,8 +454,12 @@ void main() {
       int fits(TaskItem task, FreeSlot slot) {
         final start = day.add(Duration(minutes: slot.startMinute));
         final untilDue = task.dueAt.difference(start).inMinutes;
-        final minutes =
-            [slot.minutes, untilDue, task.remainingMinutes].reduce(min);
+        final minutes = [
+          slot.minutes,
+          untilDue,
+          task.remainingMinutes,
+          RecommendationEngine.maxSessionMinutes,
+        ].reduce(min);
         final viable = !task.completed &&
             minutes > 0 &&
             (minutes == task.remainingMinutes ||
@@ -391,6 +472,25 @@ void main() {
       final result = next(tasks);
       final reason = 'caso $i: día $day, ahora $now';
       expect(result == null, first == null, reason: reason);
+      // Con los huecos ya calculados (#9) se elige exactamente lo mismo.
+      final inSlots = RecommendationEngine.nextInSlots(
+        slots: slots,
+        now: now,
+        tasks: tasks,
+        preferences: preferences,
+      );
+      expect(inSlots?.task.id, result?.task.id, reason: reason);
+      expect(
+        inSlots?.slot.startMinute,
+        result?.slot.startMinute,
+        reason: reason,
+      );
+      expect(
+        inSlots?.suggestedMinutes,
+        result?.suggestedMinutes,
+        reason: reason,
+      );
+      expect(inSlots?.reason, result?.reason, reason: reason);
       expect(
         next(tasks.reversed.toList())?.task.id,
         result?.task.id,

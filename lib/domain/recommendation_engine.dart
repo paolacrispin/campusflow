@@ -1,8 +1,23 @@
 import 'availability_engine.dart';
 import 'models.dart';
 
-/// Recomendación explicable. Política v0: primer hueco del día que admite una tarea.
+/// Recomendación explicable.
+///
+/// **Política v0 de selección de hueco** (aprobada por la líder en #10, sujeta
+/// a evaluación durante las pruebas con estudiantes): se usa el primer hueco
+/// del día que admite alguna tarea, aunque una tarea más urgente solo quepa en
+/// un hueco posterior.
 class RecommendationEngine {
+  /// Duración máxima de una sesión recomendada (decisión MVP de la líder, #10).
+  ///
+  /// Las tareas divisibles se sugieren en sesiones parciales de hasta este
+  /// valor. Una tarea **indivisible** con más minutos pendientes no cabe en
+  /// ninguna sesión, así que no se recomienda.
+  /// TODO(líder): confirmar este comportamiento para indivisibles > 90 min.
+  static const maxSessionMinutes = 90;
+
+  /// Calcula los huecos del día con [AvailabilityEngine] y elige con
+  /// [nextInSlots]. Firma sin cambios respecto de v0.
   static Recommendation? nextForDay({
     required DateTime day,
     required DateTime now,
@@ -13,17 +28,33 @@ class RecommendationEngine {
     final slots = AvailabilityEngine.calculate(
       day: day, now: now, schedule: schedule, preferences: preferences,
     );
+    return nextInSlots(
+      slots: slots, now: now, tasks: tasks, preferences: preferences,
+    );
+  }
+
+  /// Elige la recomendación entre huecos **ya calculados** (p. ej. por
+  /// `AvailabilityService`, #9), en el orden recibido: cronológico, como los
+  /// devuelve [AvailabilityEngine].
+  static Recommendation? nextInSlots({
+    required List<FreeSlot> slots,
+    required DateTime now,
+    required List<TaskItem> tasks,
+    required StudyPreferences preferences,
+  }) {
     for (final slot in slots) {
       TaskItem? winner;
       var bestScore = double.negativeInfinity;
       var suggestedMinutes = 0;
+      final dayStart = DateTime(slot.day.year, slot.day.month, slot.day.day);
       for (final task in tasks) {
         if (task.completed || task.remainingMinutes <= 0 || !task.dueAt.isAfter(now)) continue;
-        final startAt = DateTime(day.year, day.month, day.day).add(Duration(minutes: slot.startMinute));
-        final endAt = DateTime(day.year, day.month, day.day).add(Duration(minutes: slot.endMinute));
+        final startAt = dayStart.add(Duration(minutes: slot.startMinute));
+        final endAt = dayStart.add(Duration(minutes: slot.endMinute));
         if (!task.dueAt.isAfter(startAt)) continue;
         final cappedEndAt = task.dueAt.isBefore(endAt) ? task.dueAt : endAt;
-        final possibleMinutes = cappedEndAt.difference(startAt).inMinutes;
+        final untilEnd = cappedEndAt.difference(startAt).inMinutes;
+        final possibleMinutes = untilEnd < maxSessionMinutes ? untilEnd : maxSessionMinutes;
         final session = task.remainingMinutes < possibleMinutes ? task.remainingMinutes : possibleMinutes;
         if (session <= 0 || (!task.divisible && session < task.remainingMinutes)) continue;
         if (session < preferences.minSessionMinutes && session < task.remainingMinutes) continue;
