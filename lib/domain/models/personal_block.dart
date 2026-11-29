@@ -3,15 +3,18 @@ import '../models.dart';
 /// HU-07 / #8 · Franja semanal que el estudiante reserva para algo personal.
 ///
 /// Modelo de dominio puro (sin Flutter ni Supabase). Se persiste en
-/// `personal_blocks`; no es una clase ni tiene materia.
+/// `personal_blocks`. Es una entidad **independiente de las clases
+/// académicas**: no es una clase ni tiene materia.
 ///
-/// Reglas (PROPUESTA; pendiente de aprobación de la líder):
-/// - Título obligatorio (se recorta).
-/// - Día ISO 1..7, minutos `[inicio, fin)` con `0 <= inicio < fin <= 1440`.
+/// Reglas aprobadas por la líder (#8, nov-2026):
+/// - Título libre obligatorio (se recorta), sin categorías.
+/// - Un registro por día: día ISO 1..7; varios días son registros
+///   independientes. Minutos `[inicio, fin)` con `0 <= inicio < fin <= 1440`.
 ///   Un bloqueo que cruza medianoche se registra como dos.
-/// - Vigencia en fechas locales, `validUntil >= validFrom`. La indica el
-///   estudiante; nunca se infiere.
-/// - Se permiten cruces con clases y con otros bloqueos.
+/// - Vigencia obligatoria en fechas locales, `validUntil >= validFrom`. La
+///   indica el estudiante; nunca se infiere.
+/// - Se permiten superposiciones con clases y con otros bloqueos.
+/// - Al calcular disponibilidad se aplica el mismo buffer que a las clases.
 class PersonalBlock {
   final String id;
   final String title;
@@ -87,11 +90,13 @@ class PersonalBlock {
         validUntil: validUntil ?? this.validUntil,
       );
 
-  /// Intervalo ocupado que `AvailabilityEngine` ya sabe descontar, junto con
-  /// las clases. `subjectCode` queda vacío porque no hay materia.
+  /// Adaptador aprobado **solo para el cálculo de disponibilidad**: devuelve
+  /// el intervalo ocupado que `AvailabilityEngine` descuenta junto con las
+  /// clases, sin cambiar la firma del motor. `subjectCode` queda vacío porque
+  /// no hay materia.
   ///
-  /// TODO(líder, #9): decidir si el motor recibe los bloqueos con un tipo
-  /// propio; mientras tanto no se cambia su firma.
+  /// El resultado no debe mostrarse, guardarse ni tratarse como clase o
+  /// materia; para presentar el bloqueo, usar este [PersonalBlock].
   ScheduleBlock toScheduleBlock() => ScheduleBlock(
         id: id,
         subjectCode: '',

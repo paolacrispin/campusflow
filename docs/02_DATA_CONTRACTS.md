@@ -101,13 +101,19 @@ Las políticas RLS existentes siguen siendo la autoridad de acceso a datos, sin 
 - **Pruebas:** `test/schedule_import_test.dart` (unitarias), `test/schedule_import_supabase_test.dart` (integración real con dos usuarios; se salta sin variables de entorno), `supabase/tests/hu04_apply_confirmed_import.sql` (RLS e idempotencia en SQL Editor, termina en `ROLLBACK`).
 - **Decisiones a confirmar por la líder:** (a) criterio "vigencia cruzada" para reemplazar; (b) omitir PDF idéntico a manual; (c) `ScheduleBlock.subjectCode` no lleva grupo (bloques manuales sin materia → `''`).
 
-## Bloqueos personales (HU-07 / #8) — propuesta pendiente de aprobación de la líder
+## Bloqueos personales (HU-07 / #8) — aprobado por la líder (nov-2026)
 
+- **Entidad independiente:** un bloqueo personal **no es una clase académica** ni tiene materia. Se guarda en `personal_blocks`, separado de `schedule_blocks`, y la UI lo presenta como bloqueo, nunca como materia.
 - **Dominio** (`lib/domain/models/personal_block.dart`): `PersonalBlock(id, title, weekday, startMinute, endMinute, validFrom, validUntil)`. El factory valida y normaliza; lanza `InvalidPersonalBlock(PersonalBlockIssue)` (`missingTitle`, `invalidWeekday`, `invalidTimeRange`, `invalidValidity`, `rejectedByDatabase`). La UI decide el texto.
-- **Reglas:** título obligatorio; día ISO 1..7; `[inicio, fin)` con `0 <= inicio < fin <= 1440` (un bloqueo que cruza medianoche se registra como dos); `validUntil >= validFrom` (solo fechas, las indica el estudiante, nunca se infieren). **Se permiten cruces** con clases y otros bloqueos.
+- **Reglas aprobadas:**
+  1. Título libre obligatorio, **sin categorías** (no requiere migración).
+  2. Vigencia obligatoria con inicio y fin: `validUntil >= validFrom`, solo fechas, las indica el estudiante y nunca se infieren.
+  3. **Un registro por día** (ISO 1..7); bloquear varios días son registros independientes. `[inicio, fin)` con `0 <= inicio < fin <= 1440`; un bloqueo que cruza medianoche se registra como dos.
+  4. **Se permiten superposiciones** con clases y con otros bloqueos.
+  5. Se aplica **el mismo buffer** que a las clases.
 - **Repositorio** (`lib/domain/repositories/personal_block_repository.dart`): `PersonalBlockRepository` con `getPersonalBlocks()` (orden día/inicio, incluye los no vigentes), `createPersonalBlock`, `updatePersonalBlock`, `deletePersonalBlock(id)`. Errores: `PersonalBlockAccessDenied` (sin sesión, fila ajena o inexistente), `PersonalBlockFailure` (red/servidor, sin detalles).
 - **Adaptadores** (`lib/data`): `SupabasePersonalBlockRepository` sobre `personal_blocks`, con `user_id` fijado por el repositorio; `InMemoryPersonalBlockRepository` para la UI de #24.
-- **Disponibilidad:** `PersonalBlock.toScheduleBlock()` produce el intervalo que se suma a `schedule` en `AvailabilityEngine`/`RecommendationEngine`, sin cambiar su firma. Se aplica el mismo buffer que a las clases. Quien llame al motor debe incluir los bloqueos.
+- **Disponibilidad (aprobado):** `PersonalBlock.toScheduleBlock()` se mantiene como adaptador **solo para el cálculo de disponibilidad**: produce el intervalo ocupado que se suma a `schedule` en `AvailabilityEngine`/`RecommendationEngine`, sin cambiar su firma. Quien llame al motor debe incluir los bloqueos. El `ScheduleBlock` resultante no debe mostrarse ni guardarse como clase o materia.
 - **Sin migración nueva.** Usa tabla, CHECK y RLS de `202610300001`. La base no impide un título en blanco por API directa; esa regla vive en Dart.
 - **Pruebas:** `test/personal_block_test.dart`, `test/personal_block_availability_test.dart`, `test/supabase_personal_block_repository_test.dart` (HTTP simulado), `test/personal_block_repository_rls_test.dart` (Supabase local; se salta sin variables) y `supabase/tests/hu07_personal_blocks.sql` (CHECK y RLS con dos usuarios, termina en `ROLLBACK`).
-- **Decisiones a confirmar por la líder:** (a) vigencia obligatoria; (b) un día por bloqueo, varios días = varios bloqueos; (c) cruces permitidos; (d) mismo buffer que las clases; (e) conversión a `ScheduleBlock` o parámetro propio del motor en #9.
+- **Pendiente para cerrar HU-07:** prueba del repositorio Dart contra el Supabase real de desarrollo, con datos sintéticos y limpieza controlada; UI #24 (líder); exclusión efectiva verificada en la integración con #9.
