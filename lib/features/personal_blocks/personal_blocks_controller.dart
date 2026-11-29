@@ -10,18 +10,30 @@ class PersonalBlocksController extends ChangeNotifier {
   bool loading = false;
   bool busy = false;
   String? error;
+  bool _disposed = false;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   Future<void> load() async {
     loading = true;
     error = null;
-    notifyListeners();
+    _notify();
     try {
       blocks = await repository.getPersonalBlocks();
     } catch (_) {
+      blocks = [];
       error = 'No se pudieron cargar los bloqueos. Inténtalo de nuevo.';
     } finally {
       loading = false;
-      notifyListeners();
+      _notify();
     }
   }
 
@@ -29,22 +41,24 @@ class PersonalBlocksController extends ChangeNotifier {
     if (busy) return false;
     busy = true;
     error = null;
-    notifyListeners();
+    _notify();
     try {
+      final PersonalBlock saved;
       if (editing) {
-        await repository.updatePersonalBlock(block);
+        saved = await repository.updatePersonalBlock(block);
       } else {
-        await repository.createPersonalBlock(block);
+        saved = await repository.createPersonalBlock(block);
       }
-      await load();
-      return error == null;
+      blocks = [...blocks.where((item) => item.id != saved.id), saved]
+        ..sort(_compareBlocks);
+      return true;
     } catch (failure) {
       error = messageForPersonalBlockFailure(failure);
-      notifyListeners();
+      _notify();
       return false;
     } finally {
       busy = false;
-      notifyListeners();
+      _notify();
     }
   }
 
@@ -52,20 +66,25 @@ class PersonalBlocksController extends ChangeNotifier {
     if (busy) return false;
     busy = true;
     error = null;
-    notifyListeners();
+    _notify();
     try {
       await repository.deletePersonalBlock(id);
-      await load();
-      return error == null;
+      blocks = blocks.where((block) => block.id != id).toList();
+      return true;
     } catch (failure) {
       error = messageForPersonalBlockFailure(failure);
-      notifyListeners();
+      _notify();
       return false;
     } finally {
       busy = false;
-      notifyListeners();
+      _notify();
     }
   }
+}
+
+int _compareBlocks(PersonalBlock a, PersonalBlock b) {
+  final day = a.weekday.compareTo(b.weekday);
+  return day != 0 ? day : a.startMinute.compareTo(b.startMinute);
 }
 
 String messageForPersonalBlockFailure(Object failure) {

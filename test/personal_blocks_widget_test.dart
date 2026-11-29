@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dabe_student_planner/data/in_memory_personal_block_repository.dart';
@@ -14,6 +16,13 @@ class _FailingSaveRepository extends InMemoryPersonalBlockRepository {
   @override
   Future<PersonalBlock> createPersonalBlock(PersonalBlock block) =>
       throw const PersonalBlockFailure();
+}
+
+class _PendingRepository extends InMemoryPersonalBlockRepository {
+  final pending = Completer<List<PersonalBlock>>();
+
+  @override
+  Future<List<PersonalBlock>> getPersonalBlocks() => pending.future;
 }
 
 Future<void> _show(
@@ -141,6 +150,32 @@ void main() {
     expect(find.textContaining('Lunes · 09:00–10:00'), findsNWidgets(2));
   });
 
+  testWidgets('acepta 24:00 solo como fin y conserva el minuto 1440',
+      (tester) async {
+    final repository = InMemoryPersonalBlockRepository();
+    await _show(tester, repository);
+    await tester.tap(find.byKey(const ValueKey('new-personal-block')));
+    await tester.pumpAndSettle();
+    await _fill(tester, start: '23:00', end: '24:00');
+    await tester.tap(find.byKey(const ValueKey('save-personal-block')));
+    await tester.pumpAndSettle();
+    expect((await repository.getPersonalBlocks()).single.endMinute, 1440);
+    expect(find.textContaining('23:00–24:00'), findsOneWidget);
+  });
+
+  testWidgets('rechaza 24:00 como inicio y 24:01 como fin', (tester) async {
+    final repository = InMemoryPersonalBlockRepository();
+    await _show(tester, repository);
+    await tester.tap(find.byKey(const ValueKey('new-personal-block')));
+    await tester.pumpAndSettle();
+    await _fill(tester, start: '24:00', end: '24:01');
+    await tester.tap(find.byKey(const ValueKey('save-personal-block')));
+    await tester.pumpAndSettle();
+    expect(find.text('Usa HH:mm entre 00:00 y 23:59.'), findsOneWidget);
+    expect(find.text('Usa HH:mm entre 00:00 y 24:00.'), findsOneWidget);
+    expect(await repository.getPersonalBlocks(), isEmpty);
+  });
+
   testWidgets('error de carga ofrece reintentar sin detalles internos',
       (tester) async {
     await _show(tester, _FailingRepository());
@@ -177,5 +212,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('save-personal-block')), findsOneWidget);
+  });
+
+  testWidgets('salir de Horario durante la carga no causa errores',
+      (tester) async {
+    final repository = _PendingRepository();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PersonalBlocksSection(repository: repository)),
+      ),
+    );
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    repository.pending.complete([]);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
   });
 }
