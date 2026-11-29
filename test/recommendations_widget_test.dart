@@ -8,6 +8,7 @@ import 'package:dabe_student_planner/domain/auth_repository.dart';
 import 'package:dabe_student_planner/domain/availability_service.dart';
 import 'package:dabe_student_planner/domain/models.dart' as engine;
 import 'package:dabe_student_planner/domain/models/task_item.dart' as stored;
+import 'package:dabe_student_planner/domain/models/personal_block.dart';
 import 'package:dabe_student_planner/domain/recommendation_service.dart';
 import 'package:dabe_student_planner/domain/schedule_import.dart';
 import 'package:dabe_student_planner/features/recommendations/recommendations_screen.dart';
@@ -45,24 +46,32 @@ class ResultService extends RecommendationService {
         );
   final pending = <Completer<RecommendationResult>>[];
   int calls = 0;
+  DateTime? receivedNow;
+  DateTime? receivedDay;
   @override
   Future<RecommendationResult> nextForDay({
     required DateTime day,
     required DateTime now,
   }) {
     calls++;
+    receivedNow = now;
+    receivedDay = day;
     final request = Completer<RecommendationResult>();
     pending.add(request);
     return request.future;
   }
 }
 
-engine.Recommendation sample({int slotEnd = 705, int minutes = 60}) =>
+engine.Recommendation sample({
+  int slotEnd = 705,
+  int minutes = 60,
+  DateTime? dueAt,
+}) =>
     engine.Recommendation(
       task: engine.TaskItem(
         id: 'persistent-1',
         title: 'Ensayo sintético',
-        dueAt: DateTime(2026, 12, 1, 18),
+        dueAt: dueAt ?? DateTime(2026, 12, 1, 18),
         remainingMinutes: 120,
         priority: 3,
       ),
@@ -124,6 +133,18 @@ void main() {
     expect(find.text('Fecha límite: 01/12/2026 18:00'), findsOneWidget);
     await tester.pumpWidget(page);
     expect(service.calls, 1); // rebuild sin consulta
+  });
+
+  testWidgets('muestra el vencimiento UTC como la hora local equivalente',
+      (tester) async {
+    final service = ResultService();
+    final localDue = DateTime(2026, 12, 1, 18);
+    await tester.pumpWidget(screen(service));
+    service.pending.removeAt(0).complete(
+          RecommendationReady(sample(dueAt: localDue.toUtc())),
+        );
+    await tester.pumpAndSettle();
+    expect(find.text('Fecha límite: 01/12/2026 18:00'), findsOneWidget);
   });
 
   testWidgets('seis resultados tipados y reintento sin datos viejos',
@@ -210,6 +231,19 @@ void main() {
     controller.dispose();
   });
 
+  test('el controlador convierte un reloj UTC a día y hora locales', () async {
+    final service = ResultService();
+    final local = DateTime(2026, 11, 30, 10, 30);
+    final controller = RecommendationsController(service, clock: () => local.toUtc());
+    final load = controller.load();
+    expect(service.receivedNow!.isUtc, isFalse);
+    expect(service.receivedNow!.isAtSameMomentAs(local), isTrue);
+    expect(service.receivedDay, DateTime(2026, 11, 30));
+    service.pending.removeAt(0).complete(const RecommendationNoTasks());
+    await load;
+    controller.dispose();
+  });
+
   testWidgets(
       'servicio real, tareas persistidas y recarga tras volver de Tareas',
       (tester) async {
@@ -275,28 +309,32 @@ void main() {
     addTearDown(auth.changes.close);
     final tasks = InMemoryTaskRepository('a');
     final prefs = InMemoryStudyPreferencesRepository();
-    await tasks.createTask(stored.TaskItem(
-      id: '',
-      userId: 'a',
-      title: 'Proyecto sintético',
-      dueAt: DateTime(2026, 12, 2),
-      estimatedMinutes: 45,
-      remainingMinutes: 45,
-    ),);
+    await tasks.createTask(
+      stored.TaskItem(
+        id: '',
+        userId: 'a',
+        title: 'Proyecto sintético',
+        dueAt: DateTime(2026, 12, 2),
+        estimatedMinutes: 45,
+        remainingMinutes: 45,
+      ),
+    );
     final availability = AvailabilityService(
       preferences: prefs,
       classes: MemorySchedule(),
       personalBlocks: InMemoryPersonalBlockRepository(),
     );
-    await tester.pumpWidget(StudentPlannerApp(
-      repository: auth,
-      scheduleBuilder: (_) => const SizedBox.shrink(),
-      taskRepositoryFactory: (_) => tasks,
-      studyPreferencesRepositoryFactory: (_) => prefs,
-      recommendationServiceFactory: (_, repo, __) =>
-          RecommendationService(tasks: repo, availability: availability),
-      clock: () => testNow,
-    ),);
+    await tester.pumpWidget(
+      StudentPlannerApp(
+        repository: auth,
+        scheduleBuilder: (_) => const SizedBox.shrink(),
+        taskRepositoryFactory: (_) => tasks,
+        studyPreferencesRepositoryFactory: (_) => prefs,
+        recommendationServiceFactory: (_, repo, __) =>
+            RecommendationService(tasks: repo, availability: availability),
+        clock: () => testNow,
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.textContaining('Configura primero'), findsOneWidget);
     await tester.tap(find.text('Configurar preferencias'));
@@ -312,6 +350,93 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Proyecto sintético'), findsOneWidget);
+
+    await tester.tap(find.text('Configurar preferencias de estudio'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).at(1), '10:10');
+    await tester.ensureVisible(find.text('Guardar preferencias'));
+    await tester.tap(find.text('Guardar preferencias'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Proyecto sintético'), findsNothing);
+    expect(find.textContaining('No hay espacios disponibles'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Hoy recalcula al volver de Horario y Agenda tras clases y bloqueos',
+      (tester) async {
+    final auth = TestAuth();
+    addTearDown(auth.changes.close);
+    final tasks = InMemoryTaskRepository('a');
+    await tasks.createTask(stored.TaskItem(
+      id: '',
+      userId: 'a',
+      title: 'Lectura sintética',
+      dueAt: DateTime(2026, 12, 2),
+      estimatedMinutes: 45,
+      remainingMinutes: 45,
+    ),);
+    final prefs = InMemoryStudyPreferencesRepository(
+      const engine.StudyPreferences(
+          startMinute: 600,
+          endMinute: 720,
+          minSessionMinutes: 20,
+          bufferMinutes: 0,),
+    );
+    final classes = MemorySchedule();
+    final blocks = InMemoryPersonalBlockRepository();
+    final availability = AvailabilityService(
+      preferences: prefs,
+      classes: classes,
+      personalBlocks: blocks,
+    );
+    await tester.pumpWidget(StudentPlannerApp(
+      repository: auth,
+      scheduleBuilder: (_) => const Text('Horario sintético'),
+      agendaBuilder: (_) => const Text('Agenda sintética'),
+      taskRepositoryFactory: (_) => tasks,
+      studyPreferencesRepositoryFactory: (_) => prefs,
+      recommendationServiceFactory: (_, repo, __) =>
+          RecommendationService(tasks: repo, availability: availability),
+      clock: () => testNow,
+    ),);
+    await tester.pumpAndSettle();
+    expect(find.text('Lectura sintética'), findsOneWidget);
+
+    await tester.tap(find.text('Horario').last);
+    await tester.pumpAndSettle();
+    classes.blocks.add(engine.ScheduleBlock(
+      id: 'class',
+      subjectCode: 'SYN',
+      weekday: testNow.weekday,
+      startMinute: 600,
+      endMinute: 720,
+    ),);
+    await tester.tap(find.text('Hoy').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No hay espacios disponibles'), findsOneWidget);
+
+    await tester.tap(find.text('Horario').last);
+    await tester.pumpAndSettle();
+    classes.blocks.clear();
+    await tester.tap(find.text('Hoy').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Lectura sintética'), findsOneWidget);
+
+    await tester.tap(find.text('Agenda').last);
+    await tester.pumpAndSettle();
+    await blocks.createPersonalBlock(PersonalBlock(
+      title: 'Bloqueo sintético',
+      weekday: testNow.weekday,
+      startMinute: 600,
+      endMinute: 720,
+      validFrom: DateTime(2026, 11, 1),
+      validUntil: DateTime(2026, 12, 31),
+    ),);
+    await tester.tap(find.text('Hoy').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No hay espacios disponibles'), findsOneWidget);
   });
 
   testWidgets('viewport móvil y fin de intervalo a 24:00', (tester) async {
@@ -326,8 +451,10 @@ void main() {
         .complete(RecommendationReady(sample(slotEnd: 1440)));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.textContaining('Intervalo disponible:'));
-    expect(find.text('Intervalo disponible: 10:15–24:00 (825 minutos)'),
-        findsOneWidget,);
+    expect(
+      find.text('Intervalo disponible: 10:15–24:00 (825 minutos)'),
+      findsOneWidget,
+    );
     expect(find.text('10:15–11:15 · 60 minutos'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -337,44 +464,53 @@ void main() {
     final auth = TestAuth();
     addTearDown(auth.changes.close);
     final ownTasks = InMemoryTaskRepository('a');
-    await ownTasks.createTask(stored.TaskItem(
-      id: '',
-      userId: 'a',
-      title: 'Solo de A',
-      dueAt: DateTime(2026, 12, 2),
-      estimatedMinutes: 40,
-      remainingMinutes: 40,
-    ),);
+    await ownTasks.createTask(
+      stored.TaskItem(
+        id: '',
+        userId: 'a',
+        title: 'Solo de A',
+        dueAt: DateTime(2026, 12, 2),
+        estimatedMinutes: 40,
+        remainingMinutes: 40,
+      ),
+    );
     final ownPrefs = InMemoryStudyPreferencesRepository(
       const engine.StudyPreferences(
-          startMinute: 600,
-          endMinute: 720,
-          minSessionMinutes: 20,
-          bufferMinutes: 0,),
+        startMinute: 600,
+        endMinute: 720,
+        minSessionMinutes: 20,
+        bufferMinutes: 0,
+      ),
     );
-    await tester.pumpWidget(StudentPlannerApp(
-      repository: auth,
-      scheduleBuilder: (_) => const SizedBox.shrink(),
-      taskRepositoryFactory: (id) =>
-          id == 'a' ? ownTasks : InMemoryTaskRepository(id),
-      studyPreferencesRepositoryFactory: (id) =>
-          id == 'a' ? ownPrefs : InMemoryStudyPreferencesRepository(),
-      recommendationServiceFactory: (_, tasks, prefs) => RecommendationService(
-        tasks: tasks,
-        availability: AvailabilityService(
+    await tester.pumpWidget(
+      StudentPlannerApp(
+        repository: auth,
+        scheduleBuilder: (_) => const SizedBox.shrink(),
+        taskRepositoryFactory: (id) =>
+            id == 'a' ? ownTasks : InMemoryTaskRepository(id),
+        studyPreferencesRepositoryFactory: (id) =>
+            id == 'a' ? ownPrefs : InMemoryStudyPreferencesRepository(),
+        recommendationServiceFactory: (_, tasks, prefs) =>
+            RecommendationService(
+          tasks: tasks,
+          availability: AvailabilityService(
             preferences: prefs,
             classes: MemorySchedule(),
-            personalBlocks: InMemoryPersonalBlockRepository(),),
+            personalBlocks: InMemoryPersonalBlockRepository(),
+          ),
+        ),
+        clock: () => testNow,
       ),
-      clock: () => testNow,
-    ),);
+    );
     await tester.pumpAndSettle();
     expect(find.text('Solo de A'), findsOneWidget);
     auth.user = const AuthUser('b');
     auth.changes.add(auth.user);
     await tester.pumpAndSettle();
     expect(find.text('Solo de A'), findsNothing);
-    expect(find.textContaining('No hay tareas pendientes elegibles'),
-        findsOneWidget,);
+    expect(
+      find.textContaining('No hay tareas pendientes elegibles'),
+      findsOneWidget,
+    );
   });
 }

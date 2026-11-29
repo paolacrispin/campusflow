@@ -12,8 +12,7 @@
 
 ## Pendientes de aprobación y límites
 
-- `TODO(líder)` en `RecommendationEngine`: confirmar la exclusión de tareas indivisibles de más de 90 minutos. La política actual se mantiene.
-- La política del primer hueco viable se evaluará con estudiantes durante el piloto. No se cambian los pesos ni el ranking.
+- La líder aprobó para el MVP el tope de 90 minutos y la exclusión de tareas indivisibles que lo superen. También ratificó el primer hueco cronológico viable. No se cambian los pesos ni el ranking; la utilidad de la política se evaluará con estudiantes durante el piloto.
 - La exclusión de tareas atrasadas y las reglas de fines de semana y buffers siguen bajo validación en `docs/02_DATA_CONTRACTS.md` y `docs/06_RISKS_ADRS.md`.
 - ADR-006 propone una optimización de las lecturas semanales de disponibilidad; #25 no cambia el servicio ni realiza consultas periódicas.
 - Aceptar, rechazar, registrar minutos y valorar utilidad pertenecen a HU-10, HU-11 y HU-12. Consultar Hoy no persiste decisiones ni modifica tareas.

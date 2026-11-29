@@ -110,7 +110,9 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
                         padding: EdgeInsets.all(20),
                         child: Row(
                           children: [
-                            CircularProgressIndicator(),
+                            CircularProgressIndicator(
+                              semanticsLabel: 'Cargando recomendación',
+                            ),
                             SizedBox(width: 16),
                             Expanded(
                                 child: Text('Buscando una recomendación…'),),
