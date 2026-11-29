@@ -5,6 +5,7 @@ import 'data/supabase_auth_repository.dart';
 import 'data/supabase_task_repository.dart';
 import 'data/supabase_subject_repository.dart';
 import 'data/supabase_manual_class_repository.dart';
+import 'data/supabase_personal_block_repository.dart';
 import 'data/supabase_schedule_repository.dart';
 import 'app_shell.dart';
 import 'features/agenda/weekly_agenda_screen.dart';
@@ -31,6 +32,7 @@ Future<void> main() async {
         subjectRepositoryFactory: (_, __) => SupabaseSubjectRepository(client),
         scheduleBuilder: (_) => ScheduleScreen(
           manualClassRepository: SupabaseManualClassRepository(client),
+          personalBlockRepository: SupabasePersonalBlockRepository(client),
           subjectRepository: SupabaseSubjectRepository(client),
         ),
         agendaBuilder: (_) =>
@@ -52,10 +54,13 @@ class _StartupMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    home: Scaffold(
-      body: Center(
-        child: Padding(padding: const EdgeInsets.all(24), child: Text(message)),
-      ),
-    ),
-  );
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(message),
+            ),
+          ),
+        ),
+      );
 }
