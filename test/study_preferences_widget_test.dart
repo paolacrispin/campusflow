@@ -128,6 +128,18 @@ void main() {
       (start: '08:00', end: '25:00', minimum: '20', buffer: '0'),
       (start: '08:00', end: '22:00', minimum: '0', buffer: '0'),
       (start: '08:00', end: '22:00', minimum: '20', buffer: '-1'),
+      (start: '', end: '22:00', minimum: '20', buffer: '0'),
+      (start: '08:00', end: '', minimum: '20', buffer: '0'),
+      (start: '08:00', end: '22:00', minimum: '', buffer: '0'),
+      (start: '08:00', end: '22:00', minimum: '20', buffer: ''),
+      (start: '08:00', end: '22:00', minimum: '32768', buffer: '0'),
+      (start: '08:00', end: '22:00', minimum: '20', buffer: '32768'),
+      (
+        start: '08:00',
+        end: '22:00',
+        minimum: '999999999999999999999',
+        buffer: '0'
+      ),
     ]) {
       await _fill(
         tester,
@@ -143,11 +155,12 @@ void main() {
       tester,
       start: '00:00',
       end: '24:00',
-      minimum: '1',
+      minimum: '32767',
       buffer: '0',
     );
     await _save(tester);
     expect(repository.saves, 1);
+    expect((await repository.getStudyPreferences())!.minSessionMinutes, 32767);
   });
 
   testWidgets('error de carga permite reintentar', (tester) async {
@@ -158,6 +171,21 @@ void main() {
     await tester.tap(find.text('Reintentar'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Configuración pendiente'), findsOneWidget);
+  });
+
+  testWidgets('acepta espacios alrededor de valores validados', (tester) async {
+    final repository = _TestRepository();
+    await _open(tester, repository);
+    await _fill(
+      tester,
+      start: ' 08:00 ',
+      end: ' 22:00 ',
+      minimum: ' 20 ',
+      buffer: ' 0 ',
+    );
+    await _save(tester);
+    expect(repository.saves, 1);
+    expect(find.text('Preferencias guardadas.'), findsOneWidget);
   });
 
   testWidgets('error de guardado permite reintentar sin mostrar detalles',
@@ -182,6 +210,10 @@ void main() {
     await tester.tap(find.text('Guardar preferencias'));
     await tester.pump();
     expect(find.text('Guardando…'), findsOneWidget);
+    expect(
+      tester.widget<TextFormField>(find.byType(TextFormField).first).enabled,
+      isFalse,
+    );
     expect(
       tester.widget<FilledButton>(find.byType(FilledButton).last).onPressed,
       isNull,

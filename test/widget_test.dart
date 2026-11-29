@@ -6,6 +6,7 @@ import 'package:dabe_student_planner/domain/auth_repository.dart';
 import 'package:dabe_student_planner/data/in_memory_task_repository.dart';
 import 'package:dabe_student_planner/data/in_memory_study_preferences_repository.dart';
 import 'package:dabe_student_planner/domain/models/task_item.dart';
+import 'package:dabe_student_planner/domain/models.dart' show StudyPreferences;
 
 class FakeAuth implements AuthRepository {
   final changes = StreamController<AuthUser?>.broadcast();
@@ -154,6 +155,42 @@ void main() {
     await tester.tap(find.text('Guardar preferencias'));
     await tester.pumpAndSettle();
     expect((await preferences.getStudyPreferences())!.bufferMinutes, 0);
+  });
+  testWidgets('cambio de usuario oculta preferencias de la sesión anterior',
+      (tester) async {
+    final auth = FakeAuth(const AuthUser('user-a'));
+    addTearDown(auth.changes.close);
+    final own = InMemoryStudyPreferencesRepository(
+      const StudyPreferences(
+        startMinute: 600,
+        endMinute: 1200,
+        minSessionMinutes: 30,
+        bufferMinutes: 5,
+      ),
+    );
+    final other = InMemoryStudyPreferencesRepository();
+    await tester.pumpWidget(
+      StudentPlannerApp(
+        repository: auth,
+        scheduleBuilder: (_) => const SizedBox.shrink(),
+        studyPreferencesRepositoryFactory: (id) => id == 'user-a' ? own : other,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Configurar preferencias de estudio'));
+    await tester.pumpAndSettle();
+    expect(find.text('Guardar preferencias'), findsOneWidget);
+    auth.user = const AuthUser('user-b');
+    auth.changes.add(auth.user);
+    await tester.pumpAndSettle();
+    expect(find.text('Guardar preferencias'), findsNothing);
+    expect(find.text('La sesión cambió. Volver a Hoy'), findsOneWidget);
+    await tester.tap(find.text('La sesión cambió. Volver a Hoy'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Configurar preferencias de estudio'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Configuración pendiente'), findsOneWidget);
+    expect((await other.getStudyPreferences()), isNull);
   });
   testWidgets('cambiar de usuario retira las tareas de la sesión anterior',
       (tester) async {

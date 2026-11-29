@@ -52,6 +52,7 @@ class StudentPlannerApp extends StatelessWidget {
           return StarterHome(
             key: ValueKey(userId),
             userId: userId,
+            authRepository: repository,
             scheduleBuilder: scheduleBuilder,
             agendaBuilder: agendaBuilder,
             taskRepository: tasks,
@@ -69,6 +70,7 @@ class StudentPlannerApp extends StatelessWidget {
 
 class StarterHome extends StatefulWidget {
   final String userId;
+  final AuthRepository authRepository;
   final TaskRepository taskRepository;
   final SubjectRepository subjectRepository;
   final StudyPreferencesRepository studyPreferencesRepository;
@@ -77,6 +79,7 @@ class StarterHome extends StatefulWidget {
   const StarterHome({
     super.key,
     required this.userId,
+    required this.authRepository,
     required this.taskRepository,
     required this.subjectRepository,
     required this.studyPreferencesRepository,
@@ -151,6 +154,8 @@ class _StarterHomeState extends State<StarterHome> {
                                       builder: (_) => StudyPreferencesScreen(
                                         repository:
                                             widget.studyPreferencesRepository,
+                                        authRepository: widget.authRepository,
+                                        userId: widget.userId,
                                       ),
                                     ),
                                   ),

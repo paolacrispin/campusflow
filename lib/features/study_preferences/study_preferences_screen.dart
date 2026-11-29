@@ -1,13 +1,22 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+
+import '../../domain/auth_repository.dart';
 import '../../domain/repositories/study_preferences_repository.dart';
 import 'study_preferences_controller.dart';
 
 class StudyPreferencesScreen extends StatefulWidget {
-  const StudyPreferencesScreen({super.key, required this.repository});
+  const StudyPreferencesScreen({
+    super.key,
+    required this.repository,
+    this.authRepository,
+    this.userId,
+  }) : assert((authRepository == null) == (userId == null));
 
   final StudyPreferencesRepository repository;
+  final AuthRepository? authRepository;
+  final String? userId;
 
   @override
   State<StudyPreferencesScreen> createState() => _StudyPreferencesScreenState();
@@ -23,16 +32,34 @@ class _StudyPreferencesScreenState extends State<StudyPreferencesScreen> {
       StudyPreferencesController(widget.repository);
   bool _loadedForm = false;
   bool _saved = false;
+  bool _sessionValid = true;
+  StreamSubscription<AuthUser?>? _authSubscription;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    if (widget.authRepository != null) {
+      _sessionValid = widget.authRepository!.currentUser?.id == widget.userId;
+      _authSubscription = widget.authRepository!.userChanges.listen(
+        (user) {
+          if (user?.id != widget.userId && mounted) {
+            setState(() => _sessionValid = false);
+          }
+        },
+        onError: (_) {
+          if (mounted &&
+              widget.authRepository!.currentUser?.id != widget.userId) {
+            setState(() => _sessionValid = false);
+          }
+        },
+      );
+    }
+    if (_sessionValid) _load();
   }
 
   Future<void> _load() async {
     await _controller.load();
-    if (!mounted || _controller.loadFailed) return;
+    if (!mounted || !_sessionValid || _controller.loadFailed) return;
     final value = _controller.preferences;
     _start.text = value == null ? '' : _formatTime(value.startMinute);
     _end.text = value == null ? '' : _formatTime(value.endMinute);
@@ -73,21 +100,28 @@ class _StudyPreferencesScreenState extends State<StudyPreferencesScreen> {
   }
 
   Future<void> _save() async {
+    if (!_sessionValid ||
+        widget.authRepository != null &&
+            widget.authRepository!.currentUser?.id != widget.userId) {
+      setState(() => _sessionValid = false);
+      return;
+    }
     if (_controller.saving || !_formKey.currentState!.validate()) return;
     final value = StudyPreferences(
-      startMinute: _parseTime(_start.text, isEnd: false)!,
-      endMinute: _parseTime(_end.text, isEnd: true)!,
-      minSessionMinutes: int.parse(_minimum.text),
-      bufferMinutes: int.parse(_buffer.text),
+      startMinute: _parseTime(_start.text.trim(), isEnd: false)!,
+      endMinute: _parseTime(_end.text.trim(), isEnd: true)!,
+      minSessionMinutes: int.parse(_minimum.text.trim()),
+      bufferMinutes: int.parse(_buffer.text.trim()),
     );
     if (!areValidStudyPreferences(value)) return;
     final success = await _controller.save(value);
-    if (!mounted) return;
+    if (!mounted || !_sessionValid) return;
     setState(() => _saved = success);
   }
 
   @override
   void dispose() {
+    _authSubscription?.cancel();
     _controller.dispose();
     _start.dispose();
     _end.dispose();
@@ -98,6 +132,17 @@ class _StudyPreferencesScreenState extends State<StudyPreferencesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_sessionValid) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Preferencias de estudio')),
+        body: Center(
+          child: TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('La sesión cambió. Volver a Hoy'),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('Preferencias de estudio')),
       body: AnimatedBuilder(
@@ -108,16 +153,19 @@ class _StudyPreferencesScreenState extends State<StudyPreferencesScreen> {
           }
           if (_controller.loadFailed) {
             return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(_controller.error!),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: _load,
-                    child: const Text('Reintentar'),
-                  ),
-                ],
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_controller.error!),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _load,
+                      child: const Text('Reintentar'),
+                    ),
+                  ],
+                ),
               ),
             );
           }
@@ -175,9 +223,12 @@ class _StudyPreferencesScreenState extends State<StudyPreferencesScreen> {
                         ),
                       ),
                     if (_saved)
-                      const Padding(
-                        padding: EdgeInsets.only(bottom: 12),
-                        child: Text('Preferencias guardadas.'),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: const Text('Preferencias guardadas.'),
+                        ),
                       ),
                     FilledButton(
                       onPressed: _controller.saving ? null : _save,
@@ -200,6 +251,7 @@ class _StudyPreferencesScreenState extends State<StudyPreferencesScreen> {
   Widget _timeField(String label, TextEditingController target, bool isEnd) {
     return TextFormField(
       controller: target,
+      enabled: !_controller.saving,
       decoration: InputDecoration(
         labelText: label,
         hintText: 'HH:MM',
@@ -235,6 +287,7 @@ class _StudyPreferencesScreenState extends State<StudyPreferencesScreen> {
   }) {
     return TextFormField(
       controller: target,
+      enabled: !_controller.saving,
       decoration: InputDecoration(
         labelText: label,
         helperText: help,
@@ -242,7 +295,6 @@ class _StudyPreferencesScreenState extends State<StudyPreferencesScreen> {
         border: const OutlineInputBorder(),
       ),
       keyboardType: TextInputType.number,
-      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^-?\d*'))],
       autovalidateMode: AutovalidateMode.onUserInteraction,
       onChanged: (_) => setState(() => _saved = false),
       validator: (text) {
@@ -252,6 +304,7 @@ class _StudyPreferencesScreenState extends State<StudyPreferencesScreen> {
               ? 'Indica un número mayor que cero.'
               : 'Indica cero o un número mayor.';
         }
+        if (value > 32767) return 'El máximo permitido es 32767 minutos.';
         return null;
       },
     );
