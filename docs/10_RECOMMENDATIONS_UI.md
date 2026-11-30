@@ -1,6 +1,6 @@
 # HU-09 · Interfaz de recomendaciones (#25)
 
-«Hoy» consulta `RecommendationService.nextForDay(day, now)` al entrar, al volver de otra pestaña o de preferencias y al pulsar «Actualizar recomendación». `day` y `now` provienen del reloj local inyectado. Una consulta nueva borra el resultado anterior; las respuestas tardías y las de otra sesión se descartan. La pantalla presenta el intervalo disponible completo por separado de la sesión sugerida.
+«Hoy» consulta `RecommendationService.nextForDay(day, now)` al entrar, al volver de otra pestaña o de preferencias y al pulsar «Actualizar recomendación». `day` y `now` provienen del reloj inyectado convertido a hora local. Una consulta nueva borra el resultado anterior; las respuestas tardías y las de otra sesión se descartan. La pantalla presenta el intervalo disponible completo por separado de la sesión sugerida. Un temporizador de un solo uso recalcula al terminar la sesión sugerida o cruzar medianoche; al recuperar el foco solo recalcula si la recomendación o el día ya no están vigentes. No hay polling periódico. Si una respuesta llega con una sesión ya vencida, se oculta y se ofrece actualizar sin entrar en un bucle de consultas.
 
 ## Reglas vigentes del motor (sin cambios en #25)
 
@@ -16,3 +16,4 @@
 - La exclusión de tareas atrasadas y las reglas de fines de semana y buffers siguen bajo validación en `docs/02_DATA_CONTRACTS.md` y `docs/06_RISKS_ADRS.md`.
 - ADR-006 propone una optimización de las lecturas semanales de disponibilidad; #25 no cambia el servicio ni realiza consultas periódicas.
 - Aceptar, rechazar, registrar minutos y valorar utilidad pertenecen a HU-10, HU-11 y HU-12. Consultar Hoy no persiste decisiones ni modifica tareas.
+- La validación manual autenticada de HU-09 con Supabase de desarrollo fue satisfactoria según la líder durante la revisión del PR #57.

@@ -65,8 +65,10 @@ class RecommendationService {
     required this.availability,
   });
 
-  /// [now] se inyecta (reloj del llamador); el dominio no usa
-  /// `DateTime.now()`.
+  /// [day] y [now] deben ser fechas locales. [now] se inyecta (reloj del
+  /// llamador); `AvailabilityService` usa su hora local para calcular los
+  /// espacios. Un reloj UTC debe convertirse con `now.toLocal()` antes de
+  /// llamar. Las fechas límite de las tareas conservan su instante UTC.
   Future<RecommendationResult> nextForDay({
     required DateTime day,
     required DateTime now,

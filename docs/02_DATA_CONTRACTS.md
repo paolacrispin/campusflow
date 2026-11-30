@@ -129,6 +129,7 @@ Decisiones aprobadas por la líder (#9): el buffer no cruza de día; `StudyPrefe
   - `AvailabilityReady(slots, preferences)`: `slots` vacío significa que el día no tiene tiempo libre; no es un error.
   - `AvailabilityNeedsPreferences`: no hay preferencias guardadas; no se cargan ni calculan huecos.
   - `AvailabilityLoadFailed(source, error)`: falló `preferences`, `classes` o `personalBlocks`; nunca se ofrecen huecos. `error` es para registro interno, no para la UI.
+- **Requisito de fechas locales:** quien llame a `AvailabilityService.freeSlotsForDay(day, now)` debe pasar `day` y `now` en horario local (`DateTime` local). El motor utiliza los campos `hour` y `minute` de `now` para recortar el día; pasar UTC directamente produce una hora de referencia incorrecta. Convertir un reloj UTC con `toLocal()` antes de llamar. No cambia el algoritmo de disponibilidad.
 - **Pruebas:** `test/availability_service_test.dart` (repositorios simulados: preferencias, errores por origen, combinación, vigencias, superposiciones, sesión mínima, hora actual y medianoche), `test/supabase_study_preferences_repository_test.dart` (HTTP simulado) y `test/availability_service_dev_test.dart` (validación con datos persistidos: local, o desarrollo con `CAMPUSFLOW_TEST_ALLOW_REMOTE=1` y dos usuarios de prueba fijos; falla si los usuarios ya tienen datos y borra lo creado).
 - **Pendiente:** presentación en la agenda y pantalla de preferencias (líder); la UI debe ofrecer configurar preferencias ante `AvailabilityNeedsPreferences`.
 
@@ -150,5 +151,6 @@ Contratos:
   - `RecommendationNoViableTask`: hay tareas y espacios, pero ninguna cabe.
   - `RecommendationNeedsPreferences`: el estudiante no configuró sus preferencias (#9).
   - `RecommendationLoadFailed(source, error)`: falló `tasks`, `preferences`, `classes` o `personalBlocks`; no se recomienda nada. `error` es para registro interno.
+- **Requisito de fechas locales:** `RecommendationService.nextForDay(day, now)` también recibe `day` y `now` locales porque delega a `AvailabilityService`. Las fechas límite persistidas siguen siendo instantes UTC; el adaptador conserva el instante y la comparación con `now` es temporal. La UI de Hoy convierte el reloj con `toLocal()` y presenta el vencimiento en hora local.
 - **Pruebas:** `test/task_item_adapter_test.dart` (mapeo), `test/recommendation_service_test.dart` (integración con repositorios simulados y `AvailabilityService` real: los seis resultados, clases, bloqueos, buffer, fechas límite, duración y prioridades) y `test/recommendation_engine_edge_cases_test.dart` (sesión máxima y equivalencia de `nextInSlots` con `nextForDay` en 3000 casos).
 - **UI #25:** integrada en la rama `pacm/feat/recommendations-ui`; pendiente de validación manual autenticada con Supabase de desarrollo y revisión antes de fusionar.

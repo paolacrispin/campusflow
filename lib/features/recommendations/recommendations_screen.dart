@@ -24,12 +24,14 @@ class RecommendationsScreen extends StatefulWidget {
   State<RecommendationsScreen> createState() => _RecommendationsScreenState();
 }
 
-class _RecommendationsScreenState extends State<RecommendationsScreen> {
+class _RecommendationsScreenState extends State<RecommendationsScreen>
+    with WidgetsBindingObserver {
   late RecommendationsController _controller;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _controller = RecommendationsController(widget.service, clock: widget.clock)
       ..load();
   }
@@ -48,8 +50,14 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _controller.refreshIfStale();
   }
 
   Future<void> _configure() async {
@@ -63,10 +71,10 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
         builder: (context, _) {
           final now = widget.clock().toLocal();
           final today = DateTime(now.year, now.month, now.day);
-          final stale = _controller.day != today;
+          final stale = _controller.isStale;
           if (stale && !_controller.loading) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && _controller.day != today) _controller.load();
+              if (mounted) _controller.refreshIfStale();
             });
           }
           return Center(
@@ -104,7 +112,8 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
                     ],
                   ),
                   const SizedBox(height: 20),
-                  if (_controller.loading || stale)
+                  if (_controller.loading ||
+                      (stale && _controller.day != today))
                     const Card(
                       child: Padding(
                         padding: EdgeInsets.all(20),
@@ -115,10 +124,23 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
                             ),
                             SizedBox(width: 16),
                             Expanded(
-                                child: Text('Buscando una recomendación…'),),
+                              child: Text('Buscando una recomendación…'),
+                            ),
                           ],
                         ),
                       ),
+                    )
+                  else if (stale)
+                    _empty(
+                      Icons.update,
+                      'La recomendación ya no está vigente. Actualízala para ver qué puedes hacer ahora.',
+                      [
+                        TextButton.icon(
+                          onPressed: _controller.load,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Actualizar recomendación'),
+                        ),
+                      ],
                     )
                   else
                     _content(_controller.result),

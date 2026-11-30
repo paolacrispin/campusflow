@@ -234,7 +234,8 @@ void main() {
   test('el controlador convierte un reloj UTC a día y hora locales', () async {
     final service = ResultService();
     final local = DateTime(2026, 11, 30, 10, 30);
-    final controller = RecommendationsController(service, clock: () => local.toUtc());
+    final controller =
+        RecommendationsController(service, clock: () => local.toUtc());
     final load = controller.load();
     expect(service.receivedNow!.isUtc, isFalse);
     expect(service.receivedNow!.isAtSameMomentAs(local), isTrue);
@@ -242,6 +243,81 @@ void main() {
     service.pending.removeAt(0).complete(const RecommendationNoTasks());
     await load;
     controller.dispose();
+  });
+
+  testWidgets('al terminar la sesión se invalida con una sola recarga',
+      (tester) async {
+    final service = ResultService();
+    var now = testNow;
+    await tester.pumpWidget(screen(service, clock: () => now));
+    service.pending.removeAt(0).complete(RecommendationReady(sample()));
+    await tester.pumpAndSettle();
+    expect(service.calls, 1);
+    expect(find.text('Ensayo sintético'), findsOneWidget);
+
+    now = DateTime(2026, 11, 30, 11, 15);
+    await tester.pump(const Duration(minutes: 75));
+    expect(service.calls, 2);
+    expect(find.text('Ensayo sintético'), findsNothing);
+    service.pending.removeAt(0).complete(const RecommendationNoTasks());
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No hay tareas pendientes elegibles'),
+        findsOneWidget,);
+    await tester.pump(const Duration(minutes: 1));
+    expect(service.calls, 2);
+  });
+
+  testWidgets('medianoche invalida el día sin polling', (tester) async {
+    final service = ResultService();
+    var now = DateTime(2026, 11, 30, 23, 59);
+    await tester.pumpWidget(screen(service, clock: () => now));
+    service.pending.removeAt(0).complete(const RecommendationNoTasks());
+    await tester.pumpAndSettle();
+    expect(find.text('30/11/2026'), findsOneWidget);
+    now = DateTime(2026, 12, 1);
+    await tester.pump(const Duration(minutes: 1));
+    expect(service.calls, 2);
+    expect(find.text('01/12/2026'), findsOneWidget);
+    service.pending.removeAt(0).complete(const RecommendationNoTasks());
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(minutes: 2));
+    expect(service.calls, 2);
+  });
+
+  testWidgets('recuperar foco solo recarga si la sesión terminó',
+      (tester) async {
+    final service = ResultService();
+    var now = testNow;
+    await tester.pumpWidget(screen(service, clock: () => now));
+    service.pending.removeAt(0).complete(RecommendationReady(sample()));
+    await tester.pumpAndSettle();
+    now = DateTime(2026, 11, 30, 10, 30);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(service.calls, 1);
+    now = DateTime(2026, 11, 30, 11, 16);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(service.calls, 2);
+    expect(find.text('Ensayo sintético'), findsNothing);
+    service.pending.removeAt(0).complete(const RecommendationNoTasks());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('respuesta ya vencida se oculta sin repetir consultas',
+      (tester) async {
+    final service = ResultService();
+    final now = DateTime(2026, 11, 30, 11, 16);
+    await tester.pumpWidget(screen(service, clock: () => now));
+    service.pending.removeAt(0).complete(RecommendationReady(sample()));
+    await tester.pumpAndSettle();
+    expect(find.text('Ensayo sintético'), findsNothing);
+    expect(find.textContaining('ya no está vigente'), findsOneWidget);
+    expect(service.calls, 1);
+    await tester.pump(const Duration(minutes: 1));
+    expect(service.calls, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
@@ -369,20 +445,23 @@ void main() {
     final auth = TestAuth();
     addTearDown(auth.changes.close);
     final tasks = InMemoryTaskRepository('a');
-    await tasks.createTask(stored.TaskItem(
-      id: '',
-      userId: 'a',
-      title: 'Lectura sintética',
-      dueAt: DateTime(2026, 12, 2),
-      estimatedMinutes: 45,
-      remainingMinutes: 45,
-    ),);
+    await tasks.createTask(
+      stored.TaskItem(
+        id: '',
+        userId: 'a',
+        title: 'Lectura sintética',
+        dueAt: DateTime(2026, 12, 2),
+        estimatedMinutes: 45,
+        remainingMinutes: 45,
+      ),
+    );
     final prefs = InMemoryStudyPreferencesRepository(
       const engine.StudyPreferences(
-          startMinute: 600,
-          endMinute: 720,
-          minSessionMinutes: 20,
-          bufferMinutes: 0,),
+        startMinute: 600,
+        endMinute: 720,
+        minSessionMinutes: 20,
+        bufferMinutes: 0,
+      ),
     );
     final classes = MemorySchedule();
     final blocks = InMemoryPersonalBlockRepository();
@@ -391,28 +470,32 @@ void main() {
       classes: classes,
       personalBlocks: blocks,
     );
-    await tester.pumpWidget(StudentPlannerApp(
-      repository: auth,
-      scheduleBuilder: (_) => const Text('Horario sintético'),
-      agendaBuilder: (_) => const Text('Agenda sintética'),
-      taskRepositoryFactory: (_) => tasks,
-      studyPreferencesRepositoryFactory: (_) => prefs,
-      recommendationServiceFactory: (_, repo, __) =>
-          RecommendationService(tasks: repo, availability: availability),
-      clock: () => testNow,
-    ),);
+    await tester.pumpWidget(
+      StudentPlannerApp(
+        repository: auth,
+        scheduleBuilder: (_) => const Text('Horario sintético'),
+        agendaBuilder: (_) => const Text('Agenda sintética'),
+        taskRepositoryFactory: (_) => tasks,
+        studyPreferencesRepositoryFactory: (_) => prefs,
+        recommendationServiceFactory: (_, repo, __) =>
+            RecommendationService(tasks: repo, availability: availability),
+        clock: () => testNow,
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Lectura sintética'), findsOneWidget);
 
     await tester.tap(find.text('Horario').last);
     await tester.pumpAndSettle();
-    classes.blocks.add(engine.ScheduleBlock(
-      id: 'class',
-      subjectCode: 'SYN',
-      weekday: testNow.weekday,
-      startMinute: 600,
-      endMinute: 720,
-    ),);
+    classes.blocks.add(
+      engine.ScheduleBlock(
+        id: 'class',
+        subjectCode: 'SYN',
+        weekday: testNow.weekday,
+        startMinute: 600,
+        endMinute: 720,
+      ),
+    );
     await tester.tap(find.text('Hoy').last);
     await tester.pumpAndSettle();
     expect(find.textContaining('No hay espacios disponibles'), findsOneWidget);
@@ -426,14 +509,16 @@ void main() {
 
     await tester.tap(find.text('Agenda').last);
     await tester.pumpAndSettle();
-    await blocks.createPersonalBlock(PersonalBlock(
-      title: 'Bloqueo sintético',
-      weekday: testNow.weekday,
-      startMinute: 600,
-      endMinute: 720,
-      validFrom: DateTime(2026, 11, 1),
-      validUntil: DateTime(2026, 12, 31),
-    ),);
+    await blocks.createPersonalBlock(
+      PersonalBlock(
+        title: 'Bloqueo sintético',
+        weekday: testNow.weekday,
+        startMinute: 600,
+        endMinute: 720,
+        validFrom: DateTime(2026, 11, 1),
+        validUntil: DateTime(2026, 12, 31),
+      ),
+    );
     await tester.tap(find.text('Hoy').last);
     await tester.pumpAndSettle();
     expect(find.textContaining('No hay espacios disponibles'), findsOneWidget);
