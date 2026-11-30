@@ -129,6 +129,7 @@ Decisiones aprobadas por la líder (#9): el buffer no cruza de día; `StudyPrefe
   - `AvailabilityReady(slots, preferences)`: `slots` vacío significa que el día no tiene tiempo libre; no es un error.
   - `AvailabilityNeedsPreferences`: no hay preferencias guardadas; no se cargan ni calculan huecos.
   - `AvailabilityLoadFailed(source, error)`: falló `preferences`, `classes` o `personalBlocks`; nunca se ofrecen huecos. `error` es para registro interno, no para la UI.
+- **Requisito de fechas locales:** quien llame a `AvailabilityService.freeSlotsForDay(day, now)` debe pasar `day` y `now` en horario local (`DateTime` local). El motor utiliza los campos `hour` y `minute` de `now` para recortar el día; pasar UTC directamente produce una hora de referencia incorrecta. Convertir un reloj UTC con `toLocal()` antes de llamar. No cambia el algoritmo de disponibilidad.
 - **Pruebas:** `test/availability_service_test.dart` (repositorios simulados: preferencias, errores por origen, combinación, vigencias, superposiciones, sesión mínima, hora actual y medianoche), `test/supabase_study_preferences_repository_test.dart` (HTTP simulado) y `test/availability_service_dev_test.dart` (validación con datos persistidos: local, o desarrollo con `CAMPUSFLOW_TEST_ALLOW_REMOTE=1` y dos usuarios de prueba fijos; falla si los usuarios ya tienen datos y borra lo creado).
 - **Pendiente:** presentación en la agenda y pantalla de preferencias (líder); la UI debe ofrecer configurar preferencias ante `AvailabilityNeedsPreferences`.
 
@@ -136,8 +137,8 @@ Decisiones aprobadas por la líder (#9): el buffer no cruza de día; `StudyPrefe
 
 Decisiones aprobadas por la líder (#10):
 
-- **Duración máxima:** `RecommendationEngine.maxSessionMinutes = 90`. Las tareas divisibles se sugieren en sesiones parciales de hasta 90 minutos (el hueco o la fecha límite pueden acortarlas). Una tarea **indivisible de más de 90 minutos nunca se recomienda**, porque no cabe en una sola sesión. TODO(líder): confirmar este comportamiento; queda probado en `test/recommendation_engine_edge_cases_test.dart`. Si la sesión mínima de las preferencias supera 90, solo se sugieren tareas que se terminan en una sesión.
-- **Política v0 de hueco:** se elige el primer hueco del día que admite alguna tarea, aunque una más urgente solo quepa después. Sujeta a evaluación durante las pruebas con estudiantes.
+- **Duración máxima aprobada por la líder para el MVP (#25/#10):** `RecommendationEngine.maxSessionMinutes = 90`. Las tareas divisibles se sugieren en sesiones parciales de hasta 90 minutos (el hueco o la fecha límite pueden acortarlas). Una tarea **indivisible de más de 90 minutos nunca se recomienda**, porque no cabe en una sola sesión. Queda probado en `test/recommendation_engine_edge_cases_test.dart`. Si la sesión mínima de las preferencias supera 90, solo se sugieren tareas que se terminan en una sesión.
+- **Política v0 de hueco, ratificada por la líder para el MVP (#25/#10):** se elige el primer hueco cronológico que admite alguna tarea viable, aunque una tarea más urgente solo quepa después. Se mantiene sin cambiar la puntuación ni la lógica de selección; su utilidad se evaluará durante las pruebas con estudiantes.
 - **Dos `TaskItem`:** no se unifican. `toEngineTask` (`lib/domain/task_item_adapter.dart`) adapta la tarea persistida (`models/task_item.dart`) a la del motor (`models.dart`): copia `id`, `title`, `dueAt`, `remainingMinutes`, `priority` y `divisible`; `completed = status == 'done'`. El `id` se conserva para ubicar la tarea persistida.
 
 Contratos:
@@ -150,5 +151,6 @@ Contratos:
   - `RecommendationNoViableTask`: hay tareas y espacios, pero ninguna cabe.
   - `RecommendationNeedsPreferences`: el estudiante no configuró sus preferencias (#9).
   - `RecommendationLoadFailed(source, error)`: falló `tasks`, `preferences`, `classes` o `personalBlocks`; no se recomienda nada. `error` es para registro interno.
+- **Requisito de fechas locales:** `RecommendationService.nextForDay(day, now)` también recibe `day` y `now` locales porque delega a `AvailabilityService`. Las fechas límite persistidas siguen siendo instantes UTC; el adaptador conserva el instante y la comparación con `now` es temporal. La UI de Hoy convierte el reloj con `toLocal()` y presenta el vencimiento en hora local.
 - **Pruebas:** `test/task_item_adapter_test.dart` (mapeo), `test/recommendation_service_test.dart` (integración con repositorios simulados y `AvailabilityService` real: los seis resultados, clases, bloqueos, buffer, fechas límite, duración y prioridades) y `test/recommendation_engine_edge_cases_test.dart` (sesión máxima y equivalencia de `nextInSlots` con `nextForDay` en 3000 casos).
-- **Pendiente:** UI #25 (líder) y flujo completo verificado.
+- **UI #25:** integrada en la rama `pacm/feat/recommendations-ui`; pendiente de validación manual autenticada con Supabase de desarrollo y revisión antes de fusionar.

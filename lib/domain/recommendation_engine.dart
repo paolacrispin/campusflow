@@ -13,7 +13,7 @@ class RecommendationEngine {
   /// Las tareas divisibles se sugieren en sesiones parciales de hasta este
   /// valor. Una tarea **indivisible** con más minutos pendientes no cabe en
   /// ninguna sesión, así que no se recomienda.
-  /// TODO(líder): confirmar este comportamiento para indivisibles > 90 min.
+  /// Aprobado por la líder para el MVP en la revisión final de HU-09 (#25/#10).
   static const maxSessionMinutes = 90;
 
   /// Calcula los huecos del día con [AvailabilityEngine] y elige con

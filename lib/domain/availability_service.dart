@@ -53,8 +53,9 @@ class AvailabilityService {
     required this.personalBlocks,
   });
 
-  /// [now] se inyecta (reloj del llamador); el dominio no usa
-  /// `DateTime.now()`.
+  /// [day] y [now] deben ser fechas locales. [now] se inyecta (reloj del
+  /// llamador); `AvailabilityEngine` usa sus campos de hora para recortar el
+  /// día. Si el reloj está en UTC, el llamador debe usar `now.toLocal()`.
   Future<AvailabilityResult> freeSlotsForDay({
     required DateTime day,
     required DateTime now,

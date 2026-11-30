@@ -242,6 +242,54 @@ void main() {
   });
 
   group('recomendación con datos persistidos', () {
+    test('mismo instante UTC o local respeta vencimiento dentro del hueco',
+        () async {
+      final localDue = DateTime(2030, 3, 4, 8, 40);
+      final utcDue = localDue.toUtc();
+      final storedFromUtc = TaskItem.fromMap({
+        ..._task('UTC').toMap(),
+        'id': 'persisted-utc',
+        'due_at': utcDue.toIso8601String(),
+      });
+      expect(storedFromUtc.dueAt.isAtSameMomentAs(localDue), isTrue);
+
+      final local = _ready(await _run(
+        tasks: [_task('Local', due: localDue)],
+        now: DateTime(2030, 3, 4, 7, 50),
+      ),);
+      final utc = _ready(await _run(
+        tasks: [storedFromUtc],
+        // El contrato de disponibilidad recibe el reloj local del llamador.
+        now: DateTime(2030, 3, 4, 7, 50),
+      ),);
+      expect(local.recommendation.suggestedMinutes, 40);
+      expect(utc.recommendation.suggestedMinutes,
+          local.recommendation.suggestedMinutes,);
+      expect(utc.recommendation.slot.startMinute, 480);
+      final sessionEnd = DateTime(2030, 3, 4).add(
+        Duration(
+            minutes: utc.recommendation.slot.startMinute +
+                utc.recommendation.suggestedMinutes,),
+      );
+      expect(sessionEnd.isAfter(storedFromUtc.dueAt), isFalse);
+      expect(utc.recommendation.suggestedMinutes,
+          lessThanOrEqualTo(utc.recommendation.slot.minutes),);
+    });
+
+    test('vencimiento UTC y local equivalentes se excluyen al vencer',
+        () async {
+      final localDue = DateTime(2030, 3, 4, 8, 40);
+      final now = localDue.add(const Duration(minutes: 1));
+      final local =
+          await _run(tasks: [_task('Local', due: localDue)], now: now);
+      final utc = await _run(
+        tasks: [_task('UTC', due: localDue.toUtc())],
+        now: now,
+      );
+      expect(local, isA<RecommendationNoTasks>());
+      expect(utc, isA<RecommendationNoTasks>());
+    });
+
     test('respeta clases y bloqueos, con buffer', () async {
       // Ocupado 08:00–09:00 (clase) y 09:30–11:00 (bloqueo); buffer 5.
       final result = _ready(

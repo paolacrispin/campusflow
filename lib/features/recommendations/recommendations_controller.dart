@@ -1,0 +1,114 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../../domain/models.dart';
+import '../../domain/recommendation_service.dart';
+
+/// Estado de Hoy. Cada lectura usa un reloj local nuevo y descarta respuestas
+/// de una lectura anterior o de una pantalla que ya se cerró.
+class RecommendationsController extends ChangeNotifier {
+  RecommendationsController(this.service, {required this.clock});
+
+  final RecommendationService service;
+  final DateTime Function() clock;
+  RecommendationResult? result;
+  DateTime? day;
+  bool loading = false;
+
+  /// El servicio devolvió una sesión que ya había terminado al responder.
+  /// La UI la oculta y permite reintentar sin iniciar un bucle de consultas.
+  bool staleResponse = false;
+  int _generation = 0;
+  bool _disposed = false;
+  Timer? _boundaryTimer;
+
+  DateTime _localDay(DateTime value) =>
+      DateTime(value.year, value.month, value.day);
+
+  DateTime _sessionEnd(Recommendation recommendation) {
+    final slot = recommendation.slot;
+    return DateTime(slot.day.year, slot.day.month, slot.day.day).add(
+      Duration(minutes: slot.startMinute + recommendation.suggestedMinutes),
+    );
+  }
+
+  bool get isStale {
+    final now = clock().toLocal();
+    if (day != _localDay(now)) return true;
+    final current = result;
+    return current is RecommendationReady &&
+        !now.isBefore(_sessionEnd(current.recommendation));
+  }
+
+  /// Se llama al recuperar el foco y en los límites programados. Un rebuild
+  /// ordinario no consulta repositorios.
+  Future<void> refreshIfStale() async {
+    if (_disposed) return;
+    final today = _localDay(clock().toLocal());
+    if (day != today || (!loading && isStale && !staleResponse)) {
+      await load();
+    }
+  }
+
+  void _scheduleBoundary() {
+    _boundaryTimer?.cancel();
+    if (_disposed) return;
+    final now = clock().toLocal();
+    var boundary = DateTime(now.year, now.month, now.day + 1);
+    final current = result;
+    if (current is RecommendationReady && !staleResponse) {
+      final end = _sessionEnd(current.recommendation);
+      if (end.isBefore(boundary)) boundary = end;
+    }
+    final delay = boundary.difference(now);
+    _boundaryTimer = Timer(delay > Duration.zero ? delay : Duration.zero, () {
+      if (_disposed) return;
+      if (day != _localDay(clock().toLocal()) || (isStale && !staleResponse)) {
+        load();
+      } else {
+        // El reloj de prueba o del sistema pudo haberse ajustado hacia atrás.
+        _scheduleBoundary();
+      }
+    });
+  }
+
+  Future<void> load() async {
+    _boundaryTimer?.cancel();
+    final generation = ++_generation;
+    final now = clock().toLocal();
+    final localDay = _localDay(now);
+    day = localDay;
+    result = null;
+    staleResponse = false;
+    loading = true;
+    notifyListeners();
+    RecommendationResult next;
+    try {
+      next = await service.nextForDay(day: localDay, now: now);
+    } catch (error) {
+      next = RecommendationLoadFailed(RecommendationSource.tasks, error);
+    }
+    if (_disposed || generation != _generation) return;
+    // Una lectura que cruzó medianoche ya no representa la fecha vigente.
+    final current = clock().toLocal();
+    if (_localDay(current) != localDay) {
+      await load();
+      return;
+    }
+    result = next;
+    staleResponse = next is RecommendationReady &&
+        !current.isBefore(_sessionEnd(next.recommendation));
+    loading = false;
+    notifyListeners();
+    _scheduleBoundary();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _generation++;
+    _boundaryTimer?.cancel();
+    super.dispose();
+  }
+}

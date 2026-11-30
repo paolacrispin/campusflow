@@ -10,6 +10,7 @@ import 'data/supabase_schedule_repository.dart';
 import 'data/supabase_study_preferences_repository.dart';
 import 'app_shell.dart';
 import 'domain/availability_service.dart';
+import 'domain/recommendation_service.dart';
 import 'features/agenda/weekly_agenda_screen.dart';
 import 'features/schedule/schedule_screen.dart';
 import 'features/study_preferences/study_preferences_screen.dart';
@@ -41,6 +42,10 @@ Future<void> main() async {
       StudentPlannerApp(
         repository: auth,
         taskRepositoryFactory: (_) => SupabaseTaskRepository(client),
+        recommendationServiceFactory: (_, tasks, __) => RecommendationService(
+          tasks: tasks,
+          availability: availability,
+        ),
         subjectRepositoryFactory: (_, __) => SupabaseSubjectRepository(client),
         studyPreferencesRepositoryFactory: (_) => preferences,
         scheduleBuilder: (_) => ScheduleScreen(

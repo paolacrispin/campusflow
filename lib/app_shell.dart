@@ -4,6 +4,7 @@ import 'data/in_memory_task_repository.dart';
 import 'data/in_memory_subject_repository.dart';
 import 'data/in_memory_study_preferences_repository.dart';
 import 'domain/auth_repository.dart';
+import 'domain/recommendation_service.dart';
 import 'domain/repositories/task_repository.dart';
 import 'domain/repositories/subject_repository.dart';
 import 'domain/repositories/study_preferences_repository.dart';
@@ -13,6 +14,7 @@ import 'features/tasks/tasks_screen.dart';
 import 'features/subjects/subjects_controller.dart';
 import 'features/subjects/subjects_screen.dart';
 import 'features/study_preferences/study_preferences_screen.dart';
+import 'features/recommendations/recommendations_screen.dart';
 
 class StudentPlannerApp extends StatelessWidget {
   final AuthRepository repository;
@@ -23,11 +25,19 @@ class StudentPlannerApp extends StatelessWidget {
       studyPreferencesRepositoryFactory;
   final WidgetBuilder scheduleBuilder;
   final WidgetBuilder? agendaBuilder;
+  final RecommendationService Function(
+    String userId,
+    TaskRepository tasks,
+    StudyPreferencesRepository preferences,
+  )? recommendationServiceFactory;
+  final DateTime Function()? clock;
   const StudentPlannerApp({
     super.key,
     required this.repository,
     required this.scheduleBuilder,
     this.agendaBuilder,
+    this.recommendationServiceFactory,
+    this.clock,
     this.taskRepositoryFactory,
     this.subjectRepositoryFactory,
     this.studyPreferencesRepositoryFactory,
@@ -49,18 +59,25 @@ class StudentPlannerApp extends StatelessWidget {
           final tasks = (taskRepositoryFactory ?? InMemoryTaskRepository.new)(
             userId,
           );
+          final preferences = (studyPreferencesRepositoryFactory ??
+              (_) => InMemoryStudyPreferencesRepository())(userId);
           return StarterHome(
             key: ValueKey(userId),
             userId: userId,
             authRepository: repository,
             scheduleBuilder: scheduleBuilder,
             agendaBuilder: agendaBuilder,
+            recommendationService: recommendationServiceFactory?.call(
+              userId,
+              tasks,
+              preferences,
+            ),
+            clock: clock,
             taskRepository: tasks,
             subjectRepository: (subjectRepositoryFactory ??
                 (String id, TaskRepository tasks) =>
                     InMemorySubjectRepository(id, tasks))(userId, tasks),
-            studyPreferencesRepository: (studyPreferencesRepositoryFactory ??
-                (_) => InMemoryStudyPreferencesRepository())(userId),
+            studyPreferencesRepository: preferences,
           );
         },
       ),
@@ -76,6 +93,8 @@ class StarterHome extends StatefulWidget {
   final StudyPreferencesRepository studyPreferencesRepository;
   final WidgetBuilder scheduleBuilder;
   final WidgetBuilder? agendaBuilder;
+  final RecommendationService? recommendationService;
+  final DateTime Function()? clock;
   const StarterHome({
     super.key,
     required this.userId,
@@ -85,6 +104,8 @@ class StarterHome extends StatefulWidget {
     required this.studyPreferencesRepository,
     required this.scheduleBuilder,
     this.agendaBuilder,
+    this.recommendationService,
+    this.clock,
   });
 
   @override
@@ -105,10 +126,17 @@ class _StarterHomeState extends State<StarterHome> {
     super.dispose();
   }
 
-  static const _labels = ['Hoy'];
-  static const _messages = [
-    'Aquí se conectará la agenda, los espacios libres y la recomendación contextual.',
-  ];
+  Future<void> _configurePreferences() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => StudyPreferencesScreen(
+          repository: widget.studyPreferencesRepository,
+          authRepository: widget.authRepository,
+          userId: widget.userId,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -127,56 +155,25 @@ class _StarterHomeState extends State<StarterHome> {
                           userId: widget.userId,
                           subjectRepository: widget.subjectRepository,
                         )
-                      : Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 580),
-                            child: ListView(
-                              padding: const EdgeInsets.all(20),
-                              children: [
-                                const Chip(
-                                  label: Text(
-                                    'ESQUELETO · No es el MVP funcional',
-                                  ),
+                      : widget.recommendationService == null
+                          ? Center(
+                              child: TextButton.icon(
+                                onPressed: _configurePreferences,
+                                icon: const Icon(Icons.tune),
+                                label: const Text(
+                                  'Configurar preferencias de estudio',
                                 ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  _labels[selectedIndex],
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineMedium,
-                                ),
-                                const SizedBox(height: 12),
-                                Text(_messages[selectedIndex]),
-                                const SizedBox(height: 20),
-                                FilledButton.tonalIcon(
-                                  onPressed: () => Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => StudyPreferencesScreen(
-                                        repository:
-                                            widget.studyPreferencesRepository,
-                                        authRepository: widget.authRepository,
-                                        userId: widget.userId,
-                                      ),
-                                    ),
-                                  ),
-                                  icon: const Icon(Icons.tune),
-                                  label: const Text(
-                                    'Configurar preferencias de estudio',
-                                  ),
-                                ),
-                                const SizedBox(height: 20),
-                                const Card(
-                                  child: Padding(
-                                    padding: EdgeInsets.all(16),
-                                    child: Text(
-                                      'Tu sesión está activa. Puedes gestionar tus asignaturas e importar tu horario en la pestaña Horario.',
-                                    ),
-                                  ),
-                                ),
-                              ],
+                              ),
+                            )
+                          : RecommendationsScreen(
+                              service: widget.recommendationService!,
+                              clock: widget.clock ?? DateTime.now,
+                              onOpenTasks: () =>
+                                  setState(() => selectedIndex = 1),
+                              onOpenAgenda: () =>
+                                  setState(() => selectedIndex = 4),
+                              onConfigurePreferences: _configurePreferences,
                             ),
-                          ),
-                        ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
         onDestinationSelected: (index) => setState(() => selectedIndex = index),
