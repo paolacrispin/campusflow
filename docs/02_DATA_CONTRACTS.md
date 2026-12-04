@@ -1,6 +1,6 @@
 # 02 — Contratos de dominio e integración · v0.1
 
-El principio es **contratos primero**: la compañera implementa el importador sin esperar al backend; la líder implementa los repositorios y el recomendador con modelos sintéticos.
+El principio es **contratos primero**. Para HU-10 a HU-12, la líder desarrolla la interfaz con fakes y la compañera implementa los adaptadores Supabase después de acordar los contratos.
 
 ## Clave de materia
 `subjectCode` + `groupCode` identifica un **grupo académico**; `subjectCode` o nombre de materia por separado puede repetirse con otro grupo. Una materia puede tener varios bloques de clase.
@@ -63,7 +63,7 @@ El método es **atómico** y solo se llama luego de confirmación. Todavía no e
 ## Restricciones por validar
 - Reglas sobre tareas atrasadas: se excluyen del recomendador inicial, pero siguen visibles en tareas; cambiar si piloto lo exige.
 - Disponibilidad significa **tiempo autorizado para estudiar**, no solo no tener clases.
-- Aceptar recomendación crea feedback; registrar tiempo crea `study_session` y actualiza minutos restantes transaccionalmente.
+- Registrar una decisión crea o actualiza la fila de `recommendation_feedback`; registrar avance crea una `study_session` y actualiza minutos restantes en una transacción. Véanse HU-10 a HU-12.
 - No inferir vigencia semestral a partir de fecha de emisión del PDF.
 
 ## Ejemplo de fixture
@@ -133,7 +133,7 @@ Decisiones aprobadas por la líder (#9): el buffer no cruza de día; `StudyPrefe
 - **Pruebas:** `test/availability_service_test.dart` (repositorios simulados: preferencias, errores por origen, combinación, vigencias, superposiciones, sesión mínima, hora actual y medianoche), `test/supabase_study_preferences_repository_test.dart` (HTTP simulado) y `test/availability_service_dev_test.dart` (validación con datos persistidos: local, o desarrollo con `CAMPUSFLOW_TEST_ALLOW_REMOTE=1` y dos usuarios de prueba fijos; falla si los usuarios ya tienen datos y borra lo creado).
 - **Pendiente:** presentación en la agenda y pantalla de preferencias (líder); la UI debe ofrecer configurar preferencias ante `AvailabilityNeedsPreferences`.
 
-## Recomendación con datos persistidos (HU-09 / #10) — etapa 2, pendiente de revisión de la líder
+## Recomendación con datos persistidos (HU-09 / #10) — integrada
 
 Decisiones aprobadas por la líder (#10):
 
@@ -153,4 +153,14 @@ Contratos:
   - `RecommendationLoadFailed(source, error)`: falló `tasks`, `preferences`, `classes` o `personalBlocks`; no se recomienda nada. `error` es para registro interno.
 - **Requisito de fechas locales:** `RecommendationService.nextForDay(day, now)` también recibe `day` y `now` locales porque delega a `AvailabilityService`. Las fechas límite persistidas siguen siendo instantes UTC; el adaptador conserva el instante y la comparación con `now` es temporal. La UI de Hoy convierte el reloj con `toLocal()` y presenta el vencimiento en hora local.
 - **Pruebas:** `test/task_item_adapter_test.dart` (mapeo), `test/recommendation_service_test.dart` (integración con repositorios simulados y `AvailabilityService` real: los seis resultados, clases, bloqueos, buffer, fechas límite, duración y prioridades) y `test/recommendation_engine_edge_cases_test.dart` (sesión máxima y equivalencia de `nextInSlots` con `nextForDay` en 3000 casos).
-- **UI #25:** integrada en la rama `pacm/feat/recommendations-ui`; pendiente de validación manual autenticada con Supabase de desarrollo y revisión antes de fusionar.
+- **UI #25:** integrada en `main` por el PR #57; la validación autenticada figura en [la documentación de la interfaz](10_RECOMMENDATIONS_UI.md).
+
+## Decisiones, sesiones y utilidad (HU-10 a HU-12)
+
+| Historia | Contrato de dominio | Condición principal |
+|---|---|---|
+| HU-10 / #11, #26 | `RecommendationDecisionRepository` | La identidad combina al usuario autenticado, la tarea, el inicio UTC y los minutos sugeridos. Aceptar o rechazar conserva el ID y la utilidad de la fila. |
+| HU-11 / #12, #27 | `StudySessionRepository` (borrador) | Un registro de estudio y el descuento confirmado se guardan en una transacción. Cada operación se deduplica por usuario. |
+| HU-12 / #13, #28 | `RecommendationFeedbackRepository` | El ID de decisión identifica la valoración. `null` significa sin valorar y se distingue de `false`. |
+
+Las firmas Dart, la relación entre entidades, los errores y los cambios SQL propuestos están en [Interacciones de estudio](11_STUDY_INTERACTIONS.md). Las reglas aprobadas en #26 y en los issues se distinguen allí de las políticas y firmas aún sujetas a revisión. La evidencia de los fakes permite preparar la integración, mientras que la validación de transacciones y RLS corresponde a los repositorios reales.
