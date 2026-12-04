@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models.dart';
 import '../../domain/recommendation_service.dart';
+import 'recommendation_decision_controls.dart';
+import 'recommendation_decisions_controller.dart';
 import 'recommendations_controller.dart';
 
 class RecommendationsScreen extends StatefulWidget {
@@ -12,9 +14,11 @@ class RecommendationsScreen extends StatefulWidget {
     required this.onOpenTasks,
     required this.onOpenAgenda,
     required this.onConfigurePreferences,
+    this.decisions,
   });
 
   final RecommendationService service;
+  final RecommendationDecisionsController? decisions;
   final DateTime Function() clock;
   final VoidCallback onOpenTasks;
   final VoidCallback onOpenAgenda;
@@ -32,19 +36,23 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _controller = RecommendationsController(widget.service, clock: widget.clock)
-      ..load();
+    _controller = _createController();
   }
+
+  RecommendationsController _createController() => RecommendationsController(
+        widget.service,
+        clock: widget.clock,
+        decisions: widget.decisions,
+      )..load();
 
   @override
   void didUpdateWidget(covariant RecommendationsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.service != widget.service ||
-        oldWidget.clock != widget.clock) {
+        oldWidget.clock != widget.clock ||
+        oldWidget.decisions != widget.decisions) {
       _controller.dispose();
-      _controller =
-          RecommendationsController(widget.service, clock: widget.clock)
-            ..load();
+      _controller = _createController();
     }
   }
 
@@ -67,11 +75,16 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: _controller,
+        animation: Listenable.merge([_controller, widget.decisions]),
         builder: (context, _) {
           final now = widget.clock().toLocal();
           final today = DateTime(now.year, now.month, now.day);
           final stale = _controller.isStale;
+          final decisions = widget.decisions;
+          final pending = decisions?.pendingRequest;
+          final isVisible = !stale &&
+              !_controller.loading &&
+              _controller.result is RecommendationReady;
           if (stale && !_controller.loading) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) _controller.refreshIfStale();
@@ -112,6 +125,10 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
                     ],
                   ),
                   const SizedBox(height: 20),
+                  if (decisions != null &&
+                      pending != null &&
+                      (!isVisible || pending.identity != decisions.identity))
+                    _pendingDecision(decisions),
                   if (_controller.loading ||
                       (stale && _controller.day != today))
                     const Card(
@@ -231,7 +248,31 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
         ),
       );
 
+  Widget _pendingDecision(RecommendationDecisionsController decisions) {
+    final identity = decisions.pendingRequest!.identity;
+    final start = identity.suggestedStartAt.toLocal();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Decisión pendiente',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            Text(decisions.pendingTitle!),
+            Text('${_dateTime(start)} · ${identity.suggestedMinutes} min'),
+            const SizedBox(height: 8),
+            PendingRecommendationDecision(controller: decisions),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _ready(Recommendation recommendation) {
+    final decisions = widget.decisions;
     final task = recommendation.task;
     final slot = recommendation.slot;
     final sessionEnd = slot.startMinute + recommendation.suggestedMinutes;
@@ -276,6 +317,14 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
             ),
             const SizedBox(height: 4),
             Text(recommendation.reason),
+            if (decisions != null) ...[
+              const Divider(height: 32),
+              RecommendationDecisionControls(
+                controller: decisions,
+                onChoose: (value) => _controller.choose(recommendation, value),
+                onRetryLookup: _controller.retryDecisionLookup,
+              ),
+            ],
           ],
         ),
       ),

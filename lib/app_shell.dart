@@ -5,6 +5,7 @@ import 'data/in_memory_subject_repository.dart';
 import 'data/in_memory_study_preferences_repository.dart';
 import 'domain/auth_repository.dart';
 import 'domain/recommendation_service.dart';
+import 'domain/repositories/recommendation_interaction_repositories.dart';
 import 'domain/repositories/task_repository.dart';
 import 'domain/repositories/subject_repository.dart';
 import 'domain/repositories/study_preferences_repository.dart';
@@ -14,6 +15,7 @@ import 'features/tasks/tasks_screen.dart';
 import 'features/subjects/subjects_controller.dart';
 import 'features/subjects/subjects_screen.dart';
 import 'features/study_preferences/study_preferences_screen.dart';
+import 'features/recommendations/recommendation_decisions_controller.dart';
 import 'features/recommendations/recommendations_screen.dart';
 
 class StudentPlannerApp extends StatelessWidget {
@@ -30,6 +32,8 @@ class StudentPlannerApp extends StatelessWidget {
     TaskRepository tasks,
     StudyPreferencesRepository preferences,
   )? recommendationServiceFactory;
+  final RecommendationDecisionRepository Function(String userId)?
+      recommendationDecisionRepositoryFactory;
   final DateTime Function()? clock;
   const StudentPlannerApp({
     super.key,
@@ -37,6 +41,7 @@ class StudentPlannerApp extends StatelessWidget {
     required this.scheduleBuilder,
     this.agendaBuilder,
     this.recommendationServiceFactory,
+    this.recommendationDecisionRepositoryFactory,
     this.clock,
     this.taskRepositoryFactory,
     this.subjectRepositoryFactory,
@@ -72,6 +77,8 @@ class StudentPlannerApp extends StatelessWidget {
               tasks,
               preferences,
             ),
+            recommendationDecisionRepositoryFactory:
+                recommendationDecisionRepositoryFactory,
             clock: clock,
             taskRepository: tasks,
             subjectRepository: (subjectRepositoryFactory ??
@@ -94,6 +101,8 @@ class StarterHome extends StatefulWidget {
   final WidgetBuilder scheduleBuilder;
   final WidgetBuilder? agendaBuilder;
   final RecommendationService? recommendationService;
+  final RecommendationDecisionRepository Function(String userId)?
+      recommendationDecisionRepositoryFactory;
   final DateTime Function()? clock;
   const StarterHome({
     super.key,
@@ -105,6 +114,7 @@ class StarterHome extends StatefulWidget {
     required this.scheduleBuilder,
     this.agendaBuilder,
     this.recommendationService,
+    this.recommendationDecisionRepositoryFactory,
     this.clock,
   });
 
@@ -114,13 +124,29 @@ class StarterHome extends StatefulWidget {
 
 class _StarterHomeState extends State<StarterHome> {
   int selectedIndex = 0;
+  RecommendationDecisionsController? _decisions;
   late final TasksController _tasks = TasksController(widget.taskRepository);
   late final SubjectsController _subjects = SubjectsController(
     widget.subjectRepository,
   );
 
   @override
+  void initState() {
+    super.initState();
+    final repo =
+        widget.recommendationDecisionRepositoryFactory?.call(widget.userId);
+    if (repo != null) {
+      final userId = widget.userId;
+      _decisions = RecommendationDecisionsController(
+        repo,
+        isSessionCurrent: () => widget.authRepository.currentUser?.id == userId,
+      );
+    }
+  }
+
+  @override
   void dispose() {
+    _decisions?.dispose();
     _tasks.dispose();
     _subjects.dispose();
     super.dispose();
@@ -167,6 +193,7 @@ class _StarterHomeState extends State<StarterHome> {
                             )
                           : RecommendationsScreen(
                               service: widget.recommendationService!,
+                              decisions: _decisions,
                               clock: widget.clock ?? DateTime.now,
                               onOpenTasks: () =>
                                   setState(() => selectedIndex = 1),

@@ -3,14 +3,21 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../domain/models.dart';
+import '../../domain/models/recommendation_interaction.dart';
 import '../../domain/recommendation_service.dart';
+import 'recommendation_decisions_controller.dart';
 
 /// Estado de Hoy. Cada lectura usa un reloj local nuevo y descarta respuestas
 /// de una lectura anterior o de una pantalla que ya se cerró.
 class RecommendationsController extends ChangeNotifier {
-  RecommendationsController(this.service, {required this.clock});
+  RecommendationsController(
+    this.service, {
+    required this.clock,
+    this.decisions,
+  });
 
   final RecommendationService service;
+  final RecommendationDecisionsController? decisions;
   final DateTime Function() clock;
   RecommendationResult? result;
   DateTime? day;
@@ -39,6 +46,25 @@ class RecommendationsController extends ChangeNotifier {
     final current = result;
     return current is RecommendationReady &&
         !now.isBefore(_sessionEnd(current.recommendation));
+  }
+
+  Future<void> choose(
+    Recommendation recommendation,
+    RecommendationDecisionValue value,
+  ) async {
+    final current = result;
+    if (_disposed ||
+        loading ||
+        isStale ||
+        current is! RecommendationReady ||
+        !identical(current.recommendation, recommendation)) {
+      return;
+    }
+    await decisions?.choose(value, recommendation.task.title);
+  }
+
+  Future<void> retryDecisionLookup() async {
+    if (!_disposed && !loading && !isStale) await decisions?.retryLookup();
   }
 
   /// Se llama al recuperar el foco y en los límites programados. Un rebuild
@@ -82,6 +108,7 @@ class RecommendationsController extends ChangeNotifier {
     result = null;
     staleResponse = false;
     loading = true;
+    decisions?.show(null);
     notifyListeners();
     RecommendationResult next;
     try {
@@ -100,6 +127,9 @@ class RecommendationsController extends ChangeNotifier {
     staleResponse = next is RecommendationReady &&
         !current.isBefore(_sessionEnd(next.recommendation));
     loading = false;
+    if (next is RecommendationReady && !staleResponse) {
+      decisions?.show(next.recommendation);
+    }
     notifyListeners();
     _scheduleBoundary();
   }
