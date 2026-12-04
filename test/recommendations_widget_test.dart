@@ -3,18 +3,24 @@ import 'dart:async';
 import 'package:dabe_student_planner/app_shell.dart';
 import 'package:dabe_student_planner/data/in_memory_personal_block_repository.dart';
 import 'package:dabe_student_planner/data/in_memory_study_preferences_repository.dart';
+import 'package:dabe_student_planner/data/in_memory_study_interactions.dart';
 import 'package:dabe_student_planner/data/in_memory_task_repository.dart';
 import 'package:dabe_student_planner/domain/auth_repository.dart';
 import 'package:dabe_student_planner/domain/availability_service.dart';
 import 'package:dabe_student_planner/domain/models.dart' as engine;
 import 'package:dabe_student_planner/domain/models/task_item.dart' as stored;
 import 'package:dabe_student_planner/domain/models/personal_block.dart';
+import 'package:dabe_student_planner/domain/models/interaction_failure.dart';
+import 'package:dabe_student_planner/domain/models/recommendation_interaction.dart';
 import 'package:dabe_student_planner/domain/recommendation_service.dart';
 import 'package:dabe_student_planner/domain/schedule_import.dart';
+import 'package:dabe_student_planner/features/recommendations/recommendation_decisions_controller.dart';
 import 'package:dabe_student_planner/features/recommendations/recommendations_screen.dart';
 import 'package:dabe_student_planner/features/recommendations/recommendations_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/decision_repository_spy.dart';
 
 final testNow = DateTime(2026, 11, 30, 10);
 
@@ -66,11 +72,13 @@ engine.Recommendation sample({
   int slotEnd = 705,
   int minutes = 60,
   DateTime? dueAt,
+  String id = 'persistent-1',
+  String title = 'Ensayo sintético',
 }) =>
     engine.Recommendation(
       task: engine.TaskItem(
-        id: 'persistent-1',
-        title: 'Ensayo sintético',
+        id: id,
+        title: title,
         dueAt: dueAt ?? DateTime(2026, 12, 1, 18),
         remainingMinutes: 120,
         priority: 3,
@@ -80,12 +88,17 @@ engine.Recommendation sample({
       reason: 'Prioridad alta. Puedes avanzar hoy.',
     );
 
-Widget screen(RecommendationService service, {DateTime Function()? clock}) =>
+Widget screen(
+  RecommendationService service, {
+  DateTime Function()? clock,
+  RecommendationDecisionsController? decisions,
+}) =>
     MaterialApp(
       theme: ThemeData(useMaterial3: true),
       home: Scaffold(
         body: RecommendationsScreen(
           service: service,
+          decisions: decisions,
           clock: clock ?? () => testNow,
           onOpenTasks: () {},
           onOpenAgenda: () {},
@@ -110,6 +123,19 @@ class TestAuth implements AuthRepository {
     user = null;
     changes.add(null);
   }
+}
+
+Finder decisionControl(String action) =>
+    find.byKey(ValueKey('$action-recommendation'));
+
+ButtonStyleButton decisionButton(WidgetTester tester, String action) =>
+    tester.widget<ButtonStyleButton>(decisionControl(action));
+
+Future<void> tapDecisionControl(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pump();
+  await tester.tap(finder);
+  await tester.pump();
 }
 
 void main() {
@@ -261,8 +287,10 @@ void main() {
     expect(find.text('Ensayo sintético'), findsNothing);
     service.pending.removeAt(0).complete(const RecommendationNoTasks());
     await tester.pumpAndSettle();
-    expect(find.textContaining('No hay tareas pendientes elegibles'),
-        findsOneWidget,);
+    expect(
+      find.textContaining('No hay tareas pendientes elegibles'),
+      findsOneWidget,
+    );
     await tester.pump(const Duration(minutes: 1));
     expect(service.calls, 2);
   });
@@ -597,5 +625,257 @@ void main() {
       find.textContaining('No hay tareas pendientes elegibles'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('consulta existente y cambia la decisión en una tarjeta móvil',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 660);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final service = ResultService();
+    final fake =
+        InMemoryStudyInteractions([syntheticDecisionTask()]).forUser('a');
+    final recommendation = sample();
+    final prior = await fake.recordDecision(
+      RecordRecommendationDecision(
+        operationId: 'previous-op',
+        identity: RecommendationIdentity.fromRecommendation(recommendation),
+        value: RecommendationDecisionValue.rejected,
+      ),
+    );
+    final readGate = Completer<void>();
+    final repo = DecisionRepositorySpy(fake)
+      ..beforeFind = (_) => readGate.future;
+    final decisions = RecommendationDecisionsController(repo);
+    addTearDown(decisions.dispose);
+    await tester.pumpWidget(screen(service, decisions: decisions));
+    service.pending.single.complete(RecommendationReady(recommendation));
+    await tester.pump();
+    expect(find.text('Consultando decisión…'), findsOneWidget);
+    expect(decisionButton(tester, 'accept').onPressed, isNull);
+    readGate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Recomendación rechazada'), findsOneWidget);
+
+    await tapDecisionControl(tester, decisionControl('accept'));
+    await tester.pumpAndSettle();
+    expect(find.text('Recomendación aceptada'), findsOneWidget);
+    expect(decisions.decision!.id, prior.id);
+    expect(service.calls, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reintenta lectura y bloquea ambas acciones durante guardado',
+      (tester) async {
+    final service = ResultService();
+    final response = Completer<void>();
+    var holdWrite = false;
+    final fake = InMemoryStudyInteractions([syntheticDecisionTask()]).forUser(
+      'a',
+      afterOperation: () async {
+        if (holdWrite) await response.future;
+      },
+    );
+    final repo = DecisionRepositorySpy(fake)
+      ..beforeFind = (_) async {
+        throw const InteractionFailure(InteractionIssue.persistence);
+      };
+    final decisions = RecommendationDecisionsController(repo);
+    addTearDown(decisions.dispose);
+    await tester.pumpWidget(screen(service, decisions: decisions));
+    service.pending.single.complete(RecommendationReady(sample()));
+    await tester.pumpAndSettle();
+    expect(find.text('No se pudo consultar la decisión.'), findsOneWidget);
+    expect(decisionButton(tester, 'accept').onPressed, isNull);
+    repo.beforeFind = null;
+    await tapDecisionControl(tester, find.text('Reintentar consulta'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sin decisión'), findsOneWidget);
+
+    holdWrite = true;
+    await tapDecisionControl(tester, decisionControl('reject'));
+    expect(find.text('Guardando decisión…'), findsOneWidget);
+    expect(find.text('Recomendación rechazada'), findsNothing);
+    expect(decisionButton(tester, 'accept').onPressed, isNull);
+    expect(decisionButton(tester, 'reject').onPressed, isNull);
+    await tapDecisionControl(tester, decisionControl('reject'));
+    expect(repo.writes, hasLength(1));
+    response.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Recomendación rechazada'), findsOneWidget);
+    expect(decisionButton(tester, 'accept').onPressed, isNotNull);
+    expect(service.calls, 1);
+  });
+
+  testWidgets('recupera una escritura incierta aunque cambie la recomendación',
+      (tester) async {
+    final service = ResultService();
+    final response = Completer<void>();
+    var loseFirstWrite = false;
+    final fake = InMemoryStudyInteractions([
+      syntheticDecisionTask(),
+      syntheticDecisionTask(id: 'second-task'),
+    ]).forUser(
+      'a',
+      afterOperation: () async {
+        if (!loseFirstWrite) return;
+        loseFirstWrite = false;
+        await response.future;
+        throw const InteractionFailure(InteractionIssue.persistence);
+      },
+    );
+    final repo = DecisionRepositorySpy(fake);
+    final decisions = RecommendationDecisionsController(repo);
+    addTearDown(decisions.dispose);
+    await tester.pumpWidget(screen(service, decisions: decisions));
+    final first = sample();
+    service.pending.single.complete(RecommendationReady(first));
+    await tester.pumpAndSettle();
+    loseFirstWrite = true;
+    await tapDecisionControl(tester, decisionControl('accept'));
+    final request = repo.writes.single;
+    expect(find.text('Recomendación aceptada'), findsNothing);
+
+    await tester.scrollUntilVisible(
+      find.text('Actualizar recomendación'),
+      -240,
+    );
+    await tapDecisionControl(tester, find.text('Actualizar recomendación'));
+    final second = sample(id: 'second-task', title: 'Otra tarea sintética');
+    service.pending.last.complete(RecommendationReady(second));
+    await tester.pump();
+    response.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Otra tarea sintética'), findsOneWidget);
+    expect(find.text('Decisión pendiente'), findsOneWidget);
+    expect(find.text('No se pudo confirmar el guardado.'), findsOneWidget);
+
+    await tapDecisionControl(tester, find.text('Reintentar guardado'));
+    await tester.pumpAndSettle();
+    expect(repo.writes.last, same(request));
+    expect(repo.reads.last, request.identity);
+    expect(find.text('Decisión pendiente'), findsNothing);
+    expect(find.text('Recomendación aceptada'), findsNothing);
+    expect(find.text('Sin decisión'), findsOneWidget);
+    expect(service.calls, 2);
+  });
+
+  testWidgets(
+      'frena un clic vencido y conserva recuperación fuera de la tarjeta',
+      (tester) async {
+    var now = testNow;
+    final service = ResultService();
+    var loseWrite = false;
+    final fake = InMemoryStudyInteractions([syntheticDecisionTask()]).forUser(
+      'a',
+      afterOperation: () async {
+        if (!loseWrite) return;
+        loseWrite = false;
+        throw const InteractionFailure(InteractionIssue.persistence);
+      },
+    );
+    final repo = DecisionRepositorySpy(fake);
+    final decisions = RecommendationDecisionsController(repo);
+    addTearDown(decisions.dispose);
+    await tester
+        .pumpWidget(screen(service, clock: () => now, decisions: decisions));
+    service.pending.single.complete(RecommendationReady(sample(minutes: 20)));
+    await tester.pumpAndSettle();
+
+    final staleClick = decisionButton(tester, 'reject').onPressed!;
+    now = DateTime(2026, 11, 30, 10, 35);
+    staleClick();
+    expect(repo.writes, isEmpty);
+    now = testNow;
+    loseWrite = true;
+    await tapDecisionControl(tester, decisionControl('accept'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reintentar guardado'), findsOneWidget);
+    final original = repo.writes.single;
+
+    now = DateTime(2026, 11, 30, 10, 35);
+    await tester.pump(const Duration(minutes: 35));
+    expect(service.calls, 2);
+    service.pending.last.complete(const RecommendationNoFreeSlots());
+    await tester.pumpAndSettle();
+    expect(decisionControl('accept'), findsNothing);
+    expect(find.text('Decisión pendiente'), findsOneWidget);
+    await tapDecisionControl(tester, find.text('Reintentar guardado'));
+    await tester.pumpAndSettle();
+    expect(repo.writes.last, same(original));
+    expect(find.text('Decisión pendiente'), findsNothing);
+    expect(
+      find.text('No hay espacios disponibles para estudiar hoy.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+      'conserva un envío al volver a Hoy y lo descarta al cambiar usuario',
+      (tester) async {
+    final auth = TestAuth();
+    addTearDown(auth.changes.close);
+    final serviceA = ResultService();
+    final serviceB = ResultService();
+    final sameSuggestion = sample();
+    final response = Completer<void>();
+    var holdWrite = false;
+    final store = InMemoryStudyInteractions([
+      syntheticDecisionTask(),
+      syntheticDecisionTask(userId: 'b'),
+    ]);
+    final repoA = DecisionRepositorySpy(
+      store.forUser(
+        'a',
+        afterOperation: () async {
+          if (holdWrite) await response.future;
+        },
+      ),
+    );
+    final repoB = DecisionRepositorySpy(store.forUser('b'));
+    final factoryCalls = <String>[];
+    await tester.pumpWidget(
+      StudentPlannerApp(
+        repository: auth,
+        recommendationServiceFactory: (user, _, __) =>
+            user == 'a' ? serviceA : serviceB,
+        recommendationDecisionRepositoryFactory: (user) {
+          factoryCalls.add(user);
+          return user == 'a' ? repoA : repoB;
+        },
+        clock: () => testNow,
+        scheduleBuilder: (_) => const SizedBox.shrink(),
+        agendaBuilder: (_) => const Text('Agenda de prueba'),
+      ),
+    );
+    serviceA.pending.single.complete(RecommendationReady(sameSuggestion));
+    await tester.pumpAndSettle();
+    holdWrite = true;
+    await tapDecisionControl(tester, decisionControl('accept'));
+
+    await tester.tap(find.text('Agenda'));
+    await tester.pump();
+    await tester.tap(find.text('Hoy'));
+    await tester.pump();
+    expect(serviceA.calls, 2);
+    serviceA.pending.last.complete(RecommendationReady(sameSuggestion));
+    await tester.pump();
+    expect(find.text('Guardando decisión…'), findsOneWidget);
+    expect(factoryCalls, ['a']);
+
+    auth.user = const AuthUser('b');
+    auth.changes.add(auth.user);
+    await tester.pump();
+    serviceB.pending.single.complete(RecommendationReady(sameSuggestion));
+    await tester.pumpAndSettle();
+    response.complete();
+    await tester.pumpAndSettle();
+    expect(factoryCalls, ['a', 'b']);
+    expect(repoB.writes, isEmpty);
+    expect(find.text('Sin decisión'), findsOneWidget);
+    expect(find.text('Recomendación aceptada'), findsNothing);
+    expect(find.text('Decisión pendiente'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }
