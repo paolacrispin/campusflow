@@ -22,7 +22,13 @@
 
 ## ADR-007 — Propuesta: escrituras transaccionales para las interacciones de estudio
 
-**Estado** · Pendiente de revisión de la líder. Las políticas RLS vigentes aíslan filas, y el CRUD directo sobre filas propias puede saltarse el descuento atómico de una sesión o alterar a la vez decisión y utilidad. Proponemos RPCs con escrituras acotadas, restricciones de unicidad y recibos transaccionales para reintentos. La fila de negocio de decisión y utilidad se conserva en `recommendation_feedback`. El registro privado de recibos se justifica por la recuperación de reintentos antiguos después de nuevas escrituras. Quedan por revisar las concesiones, el rol de las RPCs y el control de ediciones de Tareas para proteger el saldo frente a copias obsoletas. Véase [diseño y alternativas](11_STUDY_INTERACTIONS.md#supabase--inventario-y-cambios-para-revisión).
+**Estado** · Reglas funcionales ratificadas en la segunda revisión. Persistencia, protección de edición y política de eliminación propuestas para aprobación.
+
+**Reglas ratificadas.** La sesión se guarda con su descuento atómico, o falla si excede el saldo. El saldo cero conserva el estado pendiente. Un vínculo opcional referencia una decisión propia, aceptada y de la misma tarea al registrar. El vínculo histórico se conserva si cambia la decisión. Los reintentos idénticos recuperan el recibo y los incompatibles fallan. Se pueden valorar ambas decisiones y `reason_code` queda reservado.
+
+**Persistencia propuesta.** FK compuesta por decisión, tarea y usuario, validación de aceptación bajo bloqueo y RPCs con recibos transaccionales. Las políticas RLS actuales aíslan filas, pero permiten CRUD directo sobre filas propias. Retirar las escrituras directas que eludan los invariantes. El registro privado de recibos de decisión y valoración evita que un reintento antiguo revierta un cambio posterior.
+
+**Tareas.** Aplicar parches que expresen cambios intencionales y comprobar la revisión de servidor. Avance, edición, cambio de estado y eliminación se coordinan con el bloqueo de la tarea. Se recomienda eliminación lógica porque permite retirar la tarea de HU-05 y mantener vínculos, métricas y reintentos durante una retención acotada. La alternativa física elimina la historia y requiere acordar cómo termina la idempotencia. Aprobar retención y purga definitiva antes de implementar. Véanse [el diseño y las alternativas](11_STUDY_INTERACTIONS.md#supabase--inventario-y-cambios-para-revisión).
 
 ## Riesgos priorizados
 | Riesgo | Severidad | Mitigación | Señal de alerta |

@@ -17,9 +17,9 @@ abstract interface class RecommendationDecisionRepository {
 
 abstract interface class RecommendationFeedbackRepository {
   /// Sets the utility of the visible decision in [request] and returns the
-  /// saved value. Preserves the decision. Replays return the original result;
+  /// saved value. Either decision can be rated. Preserves the decision and
+  /// any sessions linked to it. Replays return the original result;
   /// reusing the operation ID with different data is a conflict.
-  /// TODO(líder): ratify which decision values can be rated.
   Future<RecommendationFeedback> rateRecommendation(RateRecommendation request);
 
   /// Returns the current utility of [decisionId], including an unrated value.

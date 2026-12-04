@@ -160,7 +160,7 @@ Contratos:
 | Historia | Contrato de dominio | Condición principal |
 |---|---|---|
 | HU-10 / #11, #26 | `RecommendationDecisionRepository` | La identidad combina al usuario autenticado, la tarea, el inicio UTC y los minutos sugeridos. Aceptar o rechazar conserva el ID y la utilidad de la fila. |
-| HU-11 / #12, #27 | `StudySessionRepository` (borrador) | Un registro de estudio y el descuento confirmado se guardan en una transacción. Cada operación se deduplica por usuario. |
-| HU-12 / #13, #28 | `RecommendationFeedbackRepository` | El ID de decisión identifica la valoración. `null` significa sin valorar y se distingue de `false`. |
+| HU-11 / #12, #27 | `StudySessionRepository` | Sesión independiente o vinculada a una decisión aceptada de la misma tarea y usuario. Sesión y descuento atómicos, con recibo por operación. Un saldo cero conserva el estado `pending`. |
+| HU-12 / #13, #28 | `RecommendationFeedbackRepository` | El ID de decisión identifica la valoración. `null` significa sin valorar y se distingue de `false`. Se admiten decisiones aceptadas y rechazadas. |
 
 Las firmas Dart, la relación entre entidades, los errores y los cambios SQL propuestos están en [Interacciones de estudio](11_STUDY_INTERACTIONS.md). Las reglas aprobadas en #26 y en los issues se distinguen allí de las políticas y firmas aún sujetas a revisión. La evidencia de los fakes permite preparar la integración, mientras que la validación de transacciones y RLS corresponde a los repositorios reales.

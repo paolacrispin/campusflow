@@ -12,6 +12,7 @@ final class InMemoryStudyInteractions {
   final Map<_UserKey, TaskItem> _tasks;
   final _decisions =
       <(String, RecommendationIdentity), RecommendationDecision>{};
+  final _decisionIdentities = <_UserKey, RecommendationIdentity>{};
   final _feedback = <_UserKey, RecommendationFeedback>{};
   final _decisionWrites = <_UserKey, (Object, RecommendationDecision)>{};
   final _feedbackWrites = <_UserKey, (Object, RecommendationFeedback)>{};
@@ -104,6 +105,8 @@ final class InMemoryInteractionRepositories
               value: request.value,
             );
             _store._decisions[key] = decision;
+            _store._decisionIdentities[(userId, decision.id)] =
+                decision.identity;
             _store._feedback.putIfAbsent(
               (userId, decision.id),
               () =>
@@ -134,7 +137,6 @@ final class InMemoryInteractionRepositories
           (userId, request.operationId),
           (request.decisionId, request.useful),
           () {
-            // Proposed P0 policy: either decision can be rated.
             final previous = _feedback(userId, request.decisionId);
             if (previous.useful == request.useful) return previous;
             final feedback = RecommendationFeedback(
@@ -157,14 +159,17 @@ final class InMemoryInteractionRepositories
             request.startedAt,
             request.endedAt,
             request.minutesWorked,
+            request.recommendationDecisionId,
           ),
           () {
             final task = _task(userId, request.taskId);
             if (task.isCompleted) {
               throw const InteractionFailure(InteractionIssue.taskCompleted);
             }
-            // Proposed P0 policy: reject excess, leave status unchanged, and
-            // record real work independently of recommendation decisions.
+            final decisionId = request.recommendationDecisionId;
+            if (decisionId != null) {
+              _checkAcceptedDecision(userId, task.id, decisionId);
+            }
             final balance = task.remainingMinutes - request.minutesWorked;
             if (balance < 0) {
               throw const InteractionFailure(
@@ -185,6 +190,17 @@ final class InMemoryInteractionRepositories
           },
         ),
       );
+
+  void _checkAcceptedDecision(String userId, String taskId, String decisionId) {
+    final identity = _store._decisionIdentities[(userId, decisionId)];
+    if (identity == null || identity.taskId != taskId) {
+      throw const InteractionFailure(InteractionIssue.notFound);
+    }
+    final decision = _store._decisions[(userId, identity)]!;
+    if (decision.value != RecommendationDecisionValue.accepted) {
+      throw const InteractionFailure(InteractionIssue.ineligibleDecision);
+    }
+  }
 
   @override
   Future<List<StudySession>> listSessions(String taskId) => _run((userId) {

@@ -8,6 +8,7 @@ final class RecordStudySession {
   final DateTime startedAt;
   final DateTime endedAt;
   final int minutesWorked;
+  final String? recommendationDecisionId;
 
   RecordStudySession({
     required this.operationId,
@@ -15,10 +16,13 @@ final class RecordStudySession {
     required DateTime startedAt,
     required DateTime endedAt,
     required this.minutesWorked,
+    this.recommendationDecisionId,
   })  : startedAt = startedAt.toUtc(),
         endedAt = endedAt.toUtc() {
     requireInteractionId(operationId);
     requireInteractionId(taskId);
+    final decisionId = recommendationDecisionId;
+    if (decisionId != null) requireInteractionId(decisionId);
     if (minutesWorked <= 0) {
       throw const InteractionFailure(InteractionIssue.invalidMinutes);
     }
@@ -31,6 +35,8 @@ final class RecordStudySession {
 final class StudySession {
   final String id;
   final RecordStudySession details;
+
+  String? get recommendationDecisionId => details.recommendationDecisionId;
 
   StudySession({required this.id, required this.details}) {
     requireInteractionId(id);

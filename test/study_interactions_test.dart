@@ -50,6 +50,7 @@ RecordStudySession study(
   int minutes = 20,
   DateTime? at,
   DateTime? end,
+  String? recommendationDecisionId,
 }) =>
     RecordStudySession(
       operationId: operationId,
@@ -57,6 +58,7 @@ RecordStudySession study(
       startedAt: at ?? start,
       endedAt: end ?? start.add(const Duration(minutes: 30)),
       minutesWorked: minutes,
+      recommendationDecisionId: recommendationDecisionId,
     );
 
 Matcher failsWith(InteractionIssue issue) => throwsA(
@@ -71,6 +73,7 @@ void main() {
   setUp(() {
     store = InMemoryStudyInteractions([
       task('task-a', 'a'),
+      task('other-task-a', 'a'),
       task('task-b', 'b'),
       task('done', 'a', status: 'done'),
     ]);
@@ -105,6 +108,10 @@ void main() {
     expect(() => key(minutes: 0), failsWith(InteractionIssue.invalidMinutes));
     expect(() => decide(''), failsWith(InteractionIssue.invalidId));
     expect(() => study('  '), failsWith(InteractionIssue.invalidId));
+    expect(
+      () => study('1', recommendationDecisionId: ' '),
+      failsWith(InteractionIssue.invalidId),
+    );
     expect(
       () => study('1', minutes: 0),
       failsWith(InteractionIssue.invalidMinutes),
@@ -234,6 +241,114 @@ void main() {
       failsWith(InteractionIssue.taskCompleted),
     );
     expect(await a.listSessions('done'), isEmpty);
+  });
+
+  test('a session can be recorded independently of a rejected decision',
+      () async {
+    await a.recordDecision(
+      decide('reject', value: RecommendationDecisionValue.rejected),
+    );
+    final receipt = await a.recordSession(study('independent'));
+    expect(receipt.session.recommendationDecisionId, isNull);
+    expect(receipt.remainingMinutes, 10);
+    expect((await a.listSessions('task-a')).single.id, receipt.session.id);
+  });
+
+  test('linked sessions require an accepted decision for the same owned task',
+      () async {
+    final rejected = await a.recordDecision(
+      decide('reject', value: RecommendationDecisionValue.rejected),
+    );
+    final otherTask = await a.recordDecision(
+      decide('other-task', identity: key(taskId: 'other-task-a')),
+    );
+    final foreign = await b.recordDecision(
+      decide('foreign', identity: key(taskId: 'task-b')),
+    );
+    final valid = await a.recordDecision(
+      decide('accepted', identity: key(minutes: 25)),
+    );
+    for (final decisionId in ['missing', otherTask.id, foreign.id]) {
+      await expectLater(
+        a.recordSession(study('link', recommendationDecisionId: decisionId)),
+        failsWith(InteractionIssue.notFound),
+      );
+    }
+    await expectLater(
+      a.recordSession(study('link', recommendationDecisionId: rejected.id)),
+      failsWith(InteractionIssue.ineligibleDecision),
+    );
+    expect(await a.listSessions('task-a'), isEmpty);
+    expect((await a.getTaskSnapshot('task-a')).remainingMinutes, 30);
+
+    final receipt = await a.recordSession(
+      study('link', recommendationDecisionId: valid.id),
+    );
+    expect(receipt.session.recommendationDecisionId, valid.id);
+    expect(receipt.session.details.minutesWorked, 20);
+    expect(valid.identity.suggestedMinutes, 25);
+    expect(receipt.remainingMinutes, 10);
+  });
+
+  test('one decision can link concurrent sessions and deduplicate retries',
+      () async {
+    final decision = await a.recordDecision(decide('accepted'));
+    final first = study('first', recommendationDecisionId: decision.id);
+    final second = study(
+      'second',
+      minutes: 10,
+      recommendationDecisionId: decision.id,
+    );
+    final results = await Future.wait([
+      a.recordSession(first),
+      a.recordSession(first),
+      a.recordSession(second),
+    ]);
+    expect(results[0].session.id, results[1].session.id);
+    expect(results[0].remainingMinutes, results[1].remainingMinutes);
+    expect(results[0].session.id, isNot(results[2].session.id));
+    final sessions = await a.listSessions('task-a');
+    expect(sessions, hasLength(2));
+    final linkedDecisions = sessions.map((s) => s.recommendationDecisionId);
+    expect(linkedDecisions.toSet(), {decision.id});
+    final task = await a.getTaskSnapshot('task-a');
+    expect(task.remainingMinutes, 0);
+    expect(task.status, 'pending');
+  });
+
+  test('idempotency includes the link and preserves it after rejection',
+      () async {
+    final decision = await a.recordDecision(decide('accepted'));
+    final another = await a.recordDecision(
+      decide('another', identity: key(minutes: 30)),
+    );
+    final request = study('session', recommendationDecisionId: decision.id);
+    final receipt = await a.recordSession(request);
+    for (final changedId in [null, another.id]) {
+      await expectLater(
+        a.recordSession(study('session', recommendationDecisionId: changedId)),
+        failsWith(InteractionIssue.operationConflict),
+      );
+    }
+
+    await a.recordDecision(
+      decide('reject', value: RecommendationDecisionValue.rejected),
+    );
+    final replay = await a.recordSession(request);
+    expect(replay.session.id, receipt.session.id);
+    expect(replay.session.recommendationDecisionId, decision.id);
+    expect(replay.remainingMinutes, receipt.remainingMinutes);
+    await expectLater(
+      a.recordSession(
+        study('new', minutes: 1, recommendationDecisionId: decision.id),
+      ),
+      failsWith(InteractionIssue.ineligibleDecision),
+    );
+    expect(
+      (await a.listSessions('task-a')).single.recommendationDecisionId,
+      decision.id,
+    );
+    expect((await a.getTaskSnapshot('task-a')).remainingMinutes, 10);
   });
 
   test('rating updates independently and an older retry cannot revert it',
