@@ -5,11 +5,16 @@ import 'data/in_memory_subject_repository.dart';
 import 'data/in_memory_study_preferences_repository.dart';
 import 'domain/auth_repository.dart';
 import 'domain/recommendation_service.dart';
+import 'domain/models/recommendation_interaction.dart';
+import 'domain/models/task_item.dart';
+import 'domain/repositories/study_session_repository.dart';
 import 'domain/repositories/recommendation_interaction_repositories.dart';
 import 'domain/repositories/task_repository.dart';
 import 'domain/repositories/subject_repository.dart';
 import 'domain/repositories/study_preferences_repository.dart';
 import 'features/auth/auth_gate.dart';
+import 'features/study_progress/study_progress_controller.dart';
+import 'features/study_progress/study_progress_screen.dart';
 import 'features/tasks/tasks_controller.dart';
 import 'features/tasks/tasks_screen.dart';
 import 'features/subjects/subjects_controller.dart';
@@ -34,6 +39,8 @@ class StudentPlannerApp extends StatelessWidget {
   )? recommendationServiceFactory;
   final RecommendationDecisionRepository Function(String userId)?
       recommendationDecisionRepositoryFactory;
+  final StudySessionRepository Function(String userId)?
+      studySessionRepositoryFactory;
   final DateTime Function()? clock;
   const StudentPlannerApp({
     super.key,
@@ -42,6 +49,7 @@ class StudentPlannerApp extends StatelessWidget {
     this.agendaBuilder,
     this.recommendationServiceFactory,
     this.recommendationDecisionRepositoryFactory,
+    this.studySessionRepositoryFactory,
     this.clock,
     this.taskRepositoryFactory,
     this.subjectRepositoryFactory,
@@ -79,6 +87,7 @@ class StudentPlannerApp extends StatelessWidget {
             ),
             recommendationDecisionRepositoryFactory:
                 recommendationDecisionRepositoryFactory,
+            studySessionRepositoryFactory: studySessionRepositoryFactory,
             clock: clock,
             taskRepository: tasks,
             subjectRepository: (subjectRepositoryFactory ??
@@ -101,6 +110,8 @@ class StarterHome extends StatefulWidget {
   final WidgetBuilder scheduleBuilder;
   final WidgetBuilder? agendaBuilder;
   final RecommendationService? recommendationService;
+  final StudySessionRepository Function(String userId)?
+      studySessionRepositoryFactory;
   final RecommendationDecisionRepository Function(String userId)?
       recommendationDecisionRepositoryFactory;
   final DateTime Function()? clock;
@@ -115,6 +126,7 @@ class StarterHome extends StatefulWidget {
     this.agendaBuilder,
     this.recommendationService,
     this.recommendationDecisionRepositoryFactory,
+    this.studySessionRepositoryFactory,
     this.clock,
   });
 
@@ -125,6 +137,8 @@ class StarterHome extends StatefulWidget {
 class _StarterHomeState extends State<StarterHome> {
   int selectedIndex = 0;
   RecommendationDecisionsController? _decisions;
+  StudyProgressController? _study;
+  bool _showStudy = false;
   late final TasksController _tasks = TasksController(widget.taskRepository);
   late final SubjectsController _subjects = SubjectsController(
     widget.subjectRepository,
@@ -133,19 +147,30 @@ class _StarterHomeState extends State<StarterHome> {
   @override
   void initState() {
     super.initState();
+    final userId = widget.userId;
+    bool isSessionCurrent() => widget.authRepository.currentUser?.id == userId;
+    final sessions = widget.studySessionRepositoryFactory?.call(userId);
+    if (sessions != null) {
+      _study = StudyProgressController(
+        tasks: widget.taskRepository,
+        sessions: sessions,
+        userId: userId,
+        isSessionCurrent: isSessionCurrent,
+      );
+    }
     final repo =
         widget.recommendationDecisionRepositoryFactory?.call(widget.userId);
     if (repo != null) {
-      final userId = widget.userId;
       _decisions = RecommendationDecisionsController(
         repo,
-        isSessionCurrent: () => widget.authRepository.currentUser?.id == userId,
+        isSessionCurrent: isSessionCurrent,
       );
     }
   }
 
   @override
   void dispose() {
+    _study?.dispose();
     _decisions?.dispose();
     _tasks.dispose();
     _subjects.dispose();
@@ -164,46 +189,73 @@ class _StarterHomeState extends State<StarterHome> {
     );
   }
 
+  void _openTaskStudy(TaskItem task) {
+    final study = _study;
+    if (study?.canOpen != true ||
+        task.isCompleted ||
+        task.remainingMinutes == 0) {
+      return;
+    }
+    study!.openTask(task);
+    setState(() => _showStudy = true);
+  }
+
+  void _openLinkedStudy(RecommendationDecision decision, String title) {
+    final study = _study;
+    if (study?.canOpen != true ||
+        decision.value != RecommendationDecisionValue.accepted) {
+      return;
+    }
+    study!.openRecommendation(decision, title);
+    setState(() => _showStudy = true);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final study = _study;
+    if (study == null) return _buildHome(context);
+    return ListenableBuilder(
+      listenable: study,
+      builder: (context, _) => _buildHome(context),
+    );
+  }
+
+  Widget _buildHome(BuildContext context) {
+    final study = _study;
+    final page = _tabBody(context, study);
     return Scaffold(
       appBar: AppBar(title: const Text('DABE · Student Planner')),
-      body: selectedIndex == 4
-          ? (widget.agendaBuilder?.call(context) ??
-              const Center(child: Text('Agenda no disponible.')))
-          : selectedIndex == 3
-              ? widget.scheduleBuilder(context)
-              : selectedIndex == 2
-                  ? SubjectsScreen(controller: _subjects, userId: widget.userId)
-                  : selectedIndex == 1
-                      ? TasksScreen(
-                          controller: _tasks,
-                          userId: widget.userId,
-                          subjectRepository: widget.subjectRepository,
-                        )
-                      : widget.recommendationService == null
-                          ? Center(
-                              child: TextButton.icon(
-                                onPressed: _configurePreferences,
-                                icon: const Icon(Icons.tune),
-                                label: const Text(
-                                  'Configurar preferencias de estudio',
-                                ),
-                              ),
-                            )
-                          : RecommendationsScreen(
-                              service: widget.recommendationService!,
-                              decisions: _decisions,
-                              clock: widget.clock ?? DateTime.now,
-                              onOpenTasks: () =>
-                                  setState(() => selectedIndex = 1),
-                              onOpenAgenda: () =>
-                                  setState(() => selectedIndex = 4),
-                              onConfigurePreferences: _configurePreferences,
-                            ),
+      body: _showStudy && study != null
+          ? StudyProgressScreen(
+              controller: study,
+              clock: widget.clock ?? DateTime.now,
+              onBack: () {
+                study.clearResolved();
+                setState(() => _showStudy = false);
+              },
+            )
+          : study != null && (study.hasUnresolvedWrite || study.receipt != null)
+              ? Column(
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => setState(() => _showStudy = true),
+                      icon: const Icon(Icons.history),
+                      label: Text(
+                        study.hasUnresolvedWrite
+                            ? 'Ver registro de estudio'
+                            : 'Ver avance registrado',
+                      ),
+                    ),
+                    Expanded(child: page),
+                  ],
+                )
+              : page,
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
-        onDestinationSelected: (index) => setState(() => selectedIndex = index),
+        onDestinationSelected: (index) => setState(() {
+          _showStudy = false;
+          selectedIndex = index;
+        }),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.today_outlined), label: 'Hoy'),
           NavigationDestination(icon: Icon(Icons.checklist), label: 'Tareas'),
@@ -223,4 +275,46 @@ class _StarterHomeState extends State<StarterHome> {
       ),
     );
   }
+
+  Widget _tabBody(BuildContext context, StudyProgressController? study) =>
+      selectedIndex == 4
+          ? (widget.agendaBuilder?.call(context) ??
+              const Center(child: Text('Agenda no disponible.')))
+          : selectedIndex == 3
+              ? widget.scheduleBuilder(context)
+              : selectedIndex == 2
+                  ? SubjectsScreen(controller: _subjects, userId: widget.userId)
+                  : selectedIndex == 1
+                      ? TasksScreen(
+                          controller: _tasks,
+                          refreshVersion: study?.taskRefreshVersion ?? 0,
+                          onRecordStudy:
+                              study?.canOpen == true ? _openTaskStudy : null,
+                          userId: widget.userId,
+                          subjectRepository: widget.subjectRepository,
+                        )
+                      : widget.recommendationService == null
+                          ? Center(
+                              child: TextButton.icon(
+                                onPressed: _configurePreferences,
+                                icon: const Icon(Icons.tune),
+                                label: const Text(
+                                  'Configurar preferencias de estudio',
+                                ),
+                              ),
+                            )
+                          : RecommendationsScreen(
+                              key: ValueKey(study?.taskRefreshVersion ?? 0),
+                              service: widget.recommendationService!,
+                              onRecordStudy: study?.canOpen == true
+                                  ? _openLinkedStudy
+                                  : null,
+                              decisions: _decisions,
+                              clock: widget.clock ?? DateTime.now,
+                              onOpenTasks: () =>
+                                  setState(() => selectedIndex = 1),
+                              onOpenAgenda: () =>
+                                  setState(() => selectedIndex = 4),
+                              onConfigurePreferences: _configurePreferences,
+                            );
 }

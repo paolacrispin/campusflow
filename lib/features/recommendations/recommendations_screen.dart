@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/models.dart';
+import '../../domain/models/recommendation_interaction.dart';
 import '../../domain/recommendation_service.dart';
 import 'recommendation_decision_controls.dart';
 import 'recommendation_decisions_controller.dart';
@@ -15,10 +16,12 @@ class RecommendationsScreen extends StatefulWidget {
     required this.onOpenAgenda,
     required this.onConfigurePreferences,
     this.decisions,
+    this.onRecordStudy,
   });
 
   final RecommendationService service;
   final RecommendationDecisionsController? decisions;
+  final void Function(RecommendationDecision, String)? onRecordStudy;
   final DateTime Function() clock;
   final VoidCallback onOpenTasks;
   final VoidCallback onOpenAgenda;
@@ -273,6 +276,10 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
 
   Widget _ready(Recommendation recommendation) {
     final decisions = widget.decisions;
+    final accepted = decisions?.decision;
+    final canRecord = widget.onRecordStudy != null &&
+        decisions?.canChoose == true &&
+        accepted?.value == RecommendationDecisionValue.accepted;
     final task = recommendation.task;
     final slot = recommendation.slot;
     final sessionEnd = slot.startMinute + recommendation.suggestedMinutes;
@@ -324,6 +331,22 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
                 onChoose: (value) => _controller.choose(recommendation, value),
                 onRetryLookup: _controller.retryDecisionLookup,
               ),
+              if (canRecord)
+                TextButton.icon(
+                  onPressed: () {
+                    final current = _controller.result;
+                    if (_controller.isStale ||
+                        current is! RecommendationReady ||
+                        !identical(current.recommendation, recommendation) ||
+                        !decisions.canChoose ||
+                        !identical(decisions.decision, accepted)) {
+                      return;
+                    }
+                    widget.onRecordStudy?.call(accepted!, task.title);
+                  },
+                  icon: const Icon(Icons.add_task),
+                  label: const Text('Registrar avance'),
+                ),
             ],
           ],
         ),

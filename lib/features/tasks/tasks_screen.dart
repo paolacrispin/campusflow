@@ -8,11 +8,15 @@ class TasksScreen extends StatefulWidget {
   final TasksController controller;
   final String userId;
   final SubjectRepository? subjectRepository;
+  final ValueChanged<TaskItem>? onRecordStudy;
+  final int refreshVersion;
   const TasksScreen({
     super.key,
     required this.controller,
     required this.userId,
     this.subjectRepository,
+    this.onRecordStudy,
+    this.refreshVersion = 0,
   });
 
   @override
@@ -29,7 +33,12 @@ class _TasksScreenState extends State<TasksScreen> {
   @override
   void didUpdateWidget(covariant TasksScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) widget.controller.load();
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.refreshVersion != widget.refreshVersion) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.controller.load();
+      });
+    }
   }
 
   void _message(String message) {
@@ -194,6 +203,10 @@ class _TasksScreenState extends State<TasksScreen> {
                                           trailing: PopupMenuButton<String>(
                                             enabled: !state.busy,
                                             onSelected: (action) {
+                                              if (action == 'study') {
+                                                widget.onRecordStudy
+                                                    ?.call(task);
+                                              }
                                               if (action == 'edit') _edit(task);
                                               if (action == 'toggle')
                                                 _toggle(task);
@@ -201,6 +214,15 @@ class _TasksScreenState extends State<TasksScreen> {
                                                 _delete(task);
                                             },
                                             itemBuilder: (_) => [
+                                              if (widget.onRecordStudy !=
+                                                      null &&
+                                                  !task.isCompleted &&
+                                                  task.remainingMinutes > 0)
+                                                const PopupMenuItem(
+                                                  value: 'study',
+                                                  child:
+                                                      Text('Registrar avance'),
+                                                ),
                                               const PopupMenuItem(
                                                 value: 'edit',
                                                 child: Text('Editar'),

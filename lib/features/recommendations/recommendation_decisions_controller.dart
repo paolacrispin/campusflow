@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -7,6 +6,7 @@ import '../../domain/models.dart' show Recommendation;
 import '../../domain/models/interaction_failure.dart';
 import '../../domain/models/recommendation_interaction.dart';
 import '../../domain/repositories/recommendation_interaction_repositories.dart';
+import '../interaction_operation_id.dart';
 
 /// Estado de decisiones de una sesión autenticada. Sobrevive a la pestaña Hoy.
 class RecommendationDecisionsController extends ChangeNotifier {
@@ -113,7 +113,7 @@ class RecommendationDecisionsController extends ChangeNotifier {
     if (!canChoose || _decision?.value == value) return;
     final pending = _DecisionWrite(
       RecordRecommendationDecision(
-        operationId: _newOperationId(),
+        operationId: newInteractionOperationId(),
         identity: _identity!,
         value: value,
       ),
@@ -207,16 +207,3 @@ bool _alwaysCurrent() => true;
 
 InteractionIssue _issue(Object error) =>
     error is InteractionFailure ? error.issue : InteractionIssue.persistence;
-
-String _newOperationId() {
-  final random = Random.secure();
-  final bytes = List.generate(16, (_) => random.nextInt(256));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  final id = StringBuffer();
-  for (var index = 0; index < bytes.length; index++) {
-    if (index == 4 || index == 6 || index == 8 || index == 10) id.write('-');
-    id.write(bytes[index].toRadixString(16).padLeft(2, '0'));
-  }
-  return id.toString();
-}
