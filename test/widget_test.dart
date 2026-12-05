@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dabe_student_planner/app_shell.dart';
+import 'package:dabe_student_planner/design_system/campus_brand.dart';
 import 'package:dabe_student_planner/domain/auth_repository.dart';
 import 'package:dabe_student_planner/data/in_memory_task_repository.dart';
 import 'package:dabe_student_planner/data/in_memory_study_preferences_repository.dart';
@@ -87,7 +88,9 @@ void main() {
     await tester.tap(find.text('Ingresar'));
     await tester.pumpAndSettle();
     expect(find.byType(StarterHome), findsOneWidget);
-    expect(find.text('CampusFlow'), findsOneWidget);
+    expect(find.byType(CampusLogo), findsOneWidget);
+    await tester.tap(find.text('Perfil'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Cerrar sesión'));
     await tester.pumpAndSettle();
     expect(find.text('Inicia sesión'), findsOneWidget);
@@ -248,6 +251,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(StarterHome), findsOneWidget);
     expect(find.text('Inicia sesión'), findsNothing);
+    await tester.tap(find.text('Perfil'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Cerrar sesión'));
     await tester.pumpAndSettle();
     expect(find.text('Inicia sesión'), findsOneWidget);

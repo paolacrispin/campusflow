@@ -513,7 +513,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Lectura sintética'), findsOneWidget);
 
-    await tester.tap(find.text('Horario').last);
+    await tester.tap(find.text('Agenda').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Horario semanal'));
     await tester.pumpAndSettle();
     classes.blocks.add(
       engine.ScheduleBlock(
@@ -528,7 +530,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('No hay espacios disponibles'), findsOneWidget);
 
-    await tester.tap(find.text('Horario').last);
+    await tester.tap(find.text('Agenda').last);
     await tester.pumpAndSettle();
     classes.blocks.clear();
     await tester.tap(find.text('Hoy').last);
@@ -536,6 +538,8 @@ void main() {
     expect(find.text('Lectura sintética'), findsOneWidget);
 
     await tester.tap(find.text('Agenda').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mi día'));
     await tester.pumpAndSettle();
     await blocks.createPersonalBlock(
       PersonalBlock(
@@ -856,6 +860,12 @@ void main() {
 
     await tester.tap(find.text('Agenda'));
     await tester.pump();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pump();
+    expect(find.byType(NavigationRail), findsOneWidget);
     await tester.tap(find.text('Hoy'));
     await tester.pump();
     expect(serviceA.calls, 2);

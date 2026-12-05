@@ -254,6 +254,12 @@ void main() {
       ),
     );
     await tester.pump();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pump();
+    expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.text('Ver registro de estudio'), findsOneWidget);
     gate.complete();
     await tester.pumpAndSettle();

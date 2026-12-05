@@ -72,7 +72,9 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 }
 
 Finder _tab(String label) => find.descendant(
-      of: find.byType(NavigationBar),
+      of: find.byWidgetPredicate(
+        (widget) => widget is NavigationBar || widget is NavigationRail,
+      ),
       matching: find.text(label),
     );
 
@@ -275,6 +277,12 @@ void main() {
     await _tap(tester, find.byKey(_yes));
     await tester.tap(_tab('Agenda'));
     await tester.pump();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pump();
+    expect(find.byType(NavigationRail), findsOneWidget);
     await tester.tap(_tab('Hoy'));
     await tester.pump();
     a.pending.last.complete(RecommendationReady(recommendation));

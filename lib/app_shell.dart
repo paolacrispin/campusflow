@@ -4,6 +4,7 @@ import 'data/in_memory_task_repository.dart';
 import 'data/in_memory_subject_repository.dart';
 import 'data/in_memory_study_preferences_repository.dart';
 import 'design_system/campus_theme.dart';
+import 'design_system/campus_tokens.dart';
 import 'domain/auth_repository.dart';
 import 'domain/recommendation_service.dart';
 import 'domain/models/recommendation_interaction.dart';
@@ -14,6 +15,7 @@ import 'domain/repositories/task_repository.dart';
 import 'domain/repositories/subject_repository.dart';
 import 'domain/repositories/study_preferences_repository.dart';
 import 'features/auth/auth_gate.dart';
+import 'features/navigation/campus_navigation.dart';
 import 'features/study_progress/study_progress_controller.dart';
 import 'features/study_progress/study_progress_screen.dart';
 import 'features/tasks/tasks_controller.dart';
@@ -69,16 +71,16 @@ class StudentPlannerApp extends StatelessWidget {
       theme: CampusTheme.light,
       home: AuthGate(
         repository: repository,
-        signedInBuilder: (_) {
-          final userId = repository.currentUser!.id;
+        signedInBuilder: (_, user, onSignOut) {
+          final userId = user.id;
           final tasks = (taskRepositoryFactory ?? InMemoryTaskRepository.new)(
             userId,
           );
           final preferences = (studyPreferencesRepositoryFactory ??
               (_) => InMemoryStudyPreferencesRepository())(userId);
           return StarterHome(
-            key: ValueKey(userId),
             userId: userId,
+            onSignOut: onSignOut,
             authRepository: repository,
             scheduleBuilder: scheduleBuilder,
             agendaBuilder: agendaBuilder,
@@ -108,6 +110,7 @@ class StudentPlannerApp extends StatelessWidget {
 class StarterHome extends StatefulWidget {
   final String userId;
   final AuthRepository authRepository;
+  final VoidCallback? onSignOut;
   final TaskRepository taskRepository;
   final SubjectRepository subjectRepository;
   final StudyPreferencesRepository studyPreferencesRepository;
@@ -125,6 +128,7 @@ class StarterHome extends StatefulWidget {
     super.key,
     required this.userId,
     required this.authRepository,
+    required this.onSignOut,
     required this.taskRepository,
     required this.subjectRepository,
     required this.studyPreferencesRepository,
@@ -142,7 +146,11 @@ class StarterHome extends StatefulWidget {
 }
 
 class _StarterHomeState extends State<StarterHome> {
-  int selectedIndex = 0;
+  var _destination = CampusDestination.today;
+  var _agendaView = AgendaView.day;
+  final _history = <(CampusDestination, AgendaView)>[];
+  bool _scheduleOpened = false;
+  int _preferencesRevision = 0;
   RecommendationDecisionsController? _decisions;
   RecommendationFeedbackController? _feedback;
   StudyProgressController? _study;
@@ -237,102 +245,190 @@ class _StarterHomeState extends State<StarterHome> {
     );
   }
 
+  void _navigate(CampusDestination destination, {AgendaView? agendaView}) {
+    final view = agendaView ?? _agendaView;
+    if (destination == _destination && view == _agendaView && !_showStudy) {
+      return;
+    }
+    if (destination != _destination || view != _agendaView) {
+      _history.add((_destination, _agendaView));
+    }
+    setState(() {
+      _destination = destination;
+      _agendaView = view;
+      if (destination == CampusDestination.agenda && view == AgendaView.week) {
+        _scheduleOpened = true;
+      }
+      _showStudy = false;
+    });
+  }
+
+  void _closeStudy() {
+    _study?.clearResolved();
+    setState(() => _showStudy = false);
+  }
+
+  void _goBack() {
+    if (_showStudy) {
+      _closeStudy();
+    } else if (_history.isNotEmpty) {
+      setState(() {
+        final (destination, agendaView) = _history.removeLast();
+        _destination = destination;
+        _agendaView = agendaView;
+      });
+    }
+  }
+
+  Future<void> _openPreferences() async {
+    await _configurePreferences();
+    if (mounted && widget.authRepository.currentUser?.id == widget.userId) {
+      setState(() => _preferencesRevision++);
+    }
+  }
+
   Widget _buildHome(BuildContext context) {
     final study = _study;
-    final page = _tabBody(context, study);
-    return Scaffold(
-      appBar: AppBar(title: const Text('CampusFlow')),
-      body: _showStudy && study != null
-          ? StudyProgressScreen(
-              controller: study,
-              clock: widget.clock ?? DateTime.now,
-              onBack: () {
-                study.clearResolved();
-                setState(() => _showStudy = false);
-              },
-            )
-          : study != null && (study.hasUnresolvedWrite || study.receipt != null)
-              ? Column(
+    final useRail =
+        CampusBreakpoints.ofWidth(MediaQuery.sizeOf(context).width) ==
+            CampusLayout.desktop;
+    final navigation = CampusNavigation(
+      selected: _destination,
+      onSelected: _navigate,
+      useRail: useRail,
+    );
+    final showAgenda = !_showStudy && _destination == CampusDestination.agenda;
+    final showWeekly = showAgenda && _agendaView == AgendaView.week;
+
+    return PopScope<void>(
+      canPop: !_showStudy && _history.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _goBack();
+      },
+      child: Scaffold(
+        appBar: CampusHeader(
+          onPreferences: _openPreferences,
+          onSignOut: widget.onSignOut,
+        ),
+        body: SafeArea(
+          top: false,
+          bottom: useRail,
+          child: Row(
+            children: [
+              if (useRail) navigation,
+              Expanded(
+                key: const ValueKey('campus-destination-content'),
+                child: Column(
                   children: [
-                    TextButton.icon(
-                      onPressed: () => setState(() => _showStudy = true),
-                      icon: const Icon(Icons.history),
-                      label: Text(
-                        study.hasUnresolvedWrite
-                            ? 'Ver registro de estudio'
-                            : 'Ver avance registrado',
+                    if (!_showStudy &&
+                        study != null &&
+                        (study.hasUnresolvedWrite || study.receipt != null))
+                      TextButton.icon(
+                        onPressed: () => setState(() => _showStudy = true),
+                        icon: const Icon(Icons.history),
+                        label: Text(
+                          study.hasUnresolvedWrite
+                              ? 'Ver registro de estudio'
+                              : 'Ver avance registrado',
+                        ),
+                      ),
+                    if (showAgenda)
+                      SizedBox(
+                        width: double.infinity,
+                        child: AgendaViewPicker(
+                          selected: _agendaView,
+                          onSelected: (view) => _navigate(
+                            CampusDestination.agenda,
+                            agendaView: view,
+                          ),
+                          onPreferences: _openPreferences,
+                        ),
+                      ),
+                    Expanded(
+                      key: const ValueKey('campus-destination-page'),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (!showWeekly)
+                            KeyedSubtree(
+                              key: const ValueKey('selected-campus-page'),
+                              child: _showStudy && study != null
+                                  ? StudyProgressScreen(
+                                      controller: study,
+                                      clock: widget.clock ?? DateTime.now,
+                                      onBack: _closeStudy,
+                                    )
+                                  : _page(context, study),
+                            ),
+                          if (_scheduleOpened)
+                            Offstage(
+                              key: const ValueKey('weekly-schedule-page'),
+                              offstage: !showWeekly,
+                              child: TickerMode(
+                                enabled: showWeekly,
+                                child: ExcludeFocus(
+                                  excluding: !showWeekly,
+                                  child:
+                                      Builder(builder: widget.scheduleBuilder),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                    Expanded(child: page),
                   ],
-                )
-              : page,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedIndex,
-        onDestinationSelected: (index) => setState(() {
-          _showStudy = false;
-          selectedIndex = index;
-        }),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.today_outlined), label: 'Hoy'),
-          NavigationDestination(icon: Icon(Icons.checklist), label: 'Tareas'),
-          NavigationDestination(
-            icon: Icon(Icons.menu_book_outlined),
-            label: 'Materias',
+                ),
+              ),
+            ],
           ),
-          NavigationDestination(
-            icon: Icon(Icons.calendar_month_outlined),
-            label: 'Horario',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.view_week_outlined),
-            label: 'Agenda',
-          ),
-        ],
+        ),
+        bottomNavigationBar: useRail ? null : navigation,
       ),
     );
   }
 
-  Widget _tabBody(BuildContext context, StudyProgressController? study) =>
-      selectedIndex == 4
-          ? (widget.agendaBuilder?.call(context) ??
-              const Center(child: Text('Agenda no disponible.')))
-          : selectedIndex == 3
-              ? widget.scheduleBuilder(context)
-              : selectedIndex == 2
-                  ? SubjectsScreen(controller: _subjects, userId: widget.userId)
-                  : selectedIndex == 1
-                      ? TasksScreen(
-                          controller: _tasks,
-                          refreshVersion: study?.taskRefreshVersion ?? 0,
-                          onRecordStudy:
-                              study?.canOpen == true ? _openTaskStudy : null,
-                          userId: widget.userId,
-                          subjectRepository: widget.subjectRepository,
-                        )
-                      : widget.recommendationService == null
-                          ? Center(
-                              child: TextButton.icon(
-                                onPressed: _configurePreferences,
-                                icon: const Icon(Icons.tune),
-                                label: const Text(
-                                  'Configurar preferencias de estudio',
-                                ),
-                              ),
-                            )
-                          : RecommendationsScreen(
-                              key: ValueKey(study?.taskRefreshVersion ?? 0),
-                              service: widget.recommendationService!,
-                              onRecordStudy: study?.canOpen == true
-                                  ? _openLinkedStudy
-                                  : null,
-                              decisions: _decisions,
-                              feedback: _feedback,
-                              clock: widget.clock ?? DateTime.now,
-                              onOpenTasks: () =>
-                                  setState(() => selectedIndex = 1),
-                              onOpenAgenda: () =>
-                                  setState(() => selectedIndex = 4),
-                              onConfigurePreferences: _configurePreferences,
-                            );
+  Widget _page(BuildContext context, StudyProgressController? study) =>
+      switch (_destination) {
+        CampusDestination.today => _today(study),
+        CampusDestination.tasks => TasksScreen(
+            controller: _tasks,
+            refreshVersion: study?.taskRefreshVersion ?? 0,
+            onRecordStudy: study?.canOpen == true ? _openTaskStudy : null,
+            userId: widget.userId,
+            subjectRepository: widget.subjectRepository,
+          ),
+        CampusDestination.agenda => KeyedSubtree(
+            key: ValueKey(_preferencesRevision),
+            child: widget.agendaBuilder?.call(context) ??
+                const Center(child: Text('Agenda no disponible.')),
+          ),
+        CampusDestination.subjects =>
+          SubjectsScreen(controller: _subjects, userId: widget.userId),
+      };
+
+  Widget _today(StudyProgressController? study) {
+    final service = widget.recommendationService;
+    if (service == null) {
+      return Center(
+        child: TextButton.icon(
+          onPressed: _configurePreferences,
+          icon: const Icon(Icons.tune),
+          label: const Text('Configurar preferencias de estudio'),
+        ),
+      );
+    }
+
+    return RecommendationsScreen(
+      key: ValueKey((study?.taskRefreshVersion, _preferencesRevision)),
+      service: service,
+      onRecordStudy: study?.canOpen == true ? _openLinkedStudy : null,
+      decisions: _decisions,
+      feedback: _feedback,
+      clock: widget.clock ?? DateTime.now,
+      onOpenTasks: () => _navigate(CampusDestination.tasks),
+      onOpenAgenda: () =>
+          _navigate(CampusDestination.agenda, agendaView: AgendaView.day),
+      onConfigurePreferences: _configurePreferences,
+    );
+  }
 }
