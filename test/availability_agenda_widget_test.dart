@@ -481,11 +481,11 @@ void main() {
     await tester.tap(find.text('Agenda'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('agenda-class-changed')), findsNothing);
-    await tester.tap(find.text('Horario'));
+    await tester.tap(find.text('Horario semanal'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Modificar horario'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Agenda'));
+    await tester.tap(find.text('Mi día'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('agenda-class-changed')), findsOneWidget);
     expect(find.text('Bloqueo personal · Cambio'), findsOneWidget);
