@@ -16,6 +16,7 @@ import 'domain/repositories/subject_repository.dart';
 import 'domain/repositories/study_preferences_repository.dart';
 import 'features/auth/auth_gate.dart';
 import 'features/navigation/campus_navigation.dart';
+import 'features/schedule/schedule_visibility.dart';
 import 'features/study_progress/study_progress_controller.dart';
 import 'features/study_progress/study_progress_screen.dart';
 import 'features/tasks/tasks_controller.dart';
@@ -368,8 +369,12 @@ class _StarterHomeState extends State<StarterHome> {
                                 enabled: showWeekly,
                                 child: ExcludeFocus(
                                   excluding: !showWeekly,
-                                  child:
-                                      Builder(builder: widget.scheduleBuilder),
+                                  child: ScheduleVisibility(
+                                    visible: showWeekly,
+                                    child: Builder(
+                                      builder: widget.scheduleBuilder,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
