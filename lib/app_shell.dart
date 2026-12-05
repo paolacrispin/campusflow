@@ -21,6 +21,7 @@ import 'features/subjects/subjects_controller.dart';
 import 'features/subjects/subjects_screen.dart';
 import 'features/study_preferences/study_preferences_screen.dart';
 import 'features/recommendations/recommendation_decisions_controller.dart';
+import 'features/recommendations/recommendation_feedback_controller.dart';
 import 'features/recommendations/recommendations_screen.dart';
 
 class StudentPlannerApp extends StatelessWidget {
@@ -41,6 +42,8 @@ class StudentPlannerApp extends StatelessWidget {
       recommendationDecisionRepositoryFactory;
   final StudySessionRepository Function(String userId)?
       studySessionRepositoryFactory;
+  final RecommendationFeedbackRepository Function(String userId)?
+      recommendationFeedbackRepositoryFactory;
   final DateTime Function()? clock;
   const StudentPlannerApp({
     super.key,
@@ -50,6 +53,7 @@ class StudentPlannerApp extends StatelessWidget {
     this.recommendationServiceFactory,
     this.recommendationDecisionRepositoryFactory,
     this.studySessionRepositoryFactory,
+    this.recommendationFeedbackRepositoryFactory,
     this.clock,
     this.taskRepositoryFactory,
     this.subjectRepositoryFactory,
@@ -88,6 +92,8 @@ class StudentPlannerApp extends StatelessWidget {
             recommendationDecisionRepositoryFactory:
                 recommendationDecisionRepositoryFactory,
             studySessionRepositoryFactory: studySessionRepositoryFactory,
+            recommendationFeedbackRepositoryFactory:
+                recommendationFeedbackRepositoryFactory,
             clock: clock,
             taskRepository: tasks,
             subjectRepository: (subjectRepositoryFactory ??
@@ -110,6 +116,8 @@ class StarterHome extends StatefulWidget {
   final WidgetBuilder scheduleBuilder;
   final WidgetBuilder? agendaBuilder;
   final RecommendationService? recommendationService;
+  final RecommendationFeedbackRepository Function(String userId)?
+      recommendationFeedbackRepositoryFactory;
   final StudySessionRepository Function(String userId)?
       studySessionRepositoryFactory;
   final RecommendationDecisionRepository Function(String userId)?
@@ -127,6 +135,7 @@ class StarterHome extends StatefulWidget {
     this.recommendationService,
     this.recommendationDecisionRepositoryFactory,
     this.studySessionRepositoryFactory,
+    this.recommendationFeedbackRepositoryFactory,
     this.clock,
   });
 
@@ -137,6 +146,7 @@ class StarterHome extends StatefulWidget {
 class _StarterHomeState extends State<StarterHome> {
   int selectedIndex = 0;
   RecommendationDecisionsController? _decisions;
+  RecommendationFeedbackController? _feedback;
   StudyProgressController? _study;
   bool _showStudy = false;
   late final TasksController _tasks = TasksController(widget.taskRepository);
@@ -149,6 +159,14 @@ class _StarterHomeState extends State<StarterHome> {
     super.initState();
     final userId = widget.userId;
     bool isSessionCurrent() => widget.authRepository.currentUser?.id == userId;
+    final feedback =
+        widget.recommendationFeedbackRepositoryFactory?.call(userId);
+    if (feedback != null) {
+      _feedback = RecommendationFeedbackController(
+        feedback,
+        isSessionCurrent: isSessionCurrent,
+      );
+    }
     final sessions = widget.studySessionRepositoryFactory?.call(userId);
     if (sessions != null) {
       _study = StudyProgressController(
@@ -172,6 +190,7 @@ class _StarterHomeState extends State<StarterHome> {
   void dispose() {
     _study?.dispose();
     _decisions?.dispose();
+    _feedback?.dispose();
     _tasks.dispose();
     _subjects.dispose();
     super.dispose();
@@ -310,6 +329,7 @@ class _StarterHomeState extends State<StarterHome> {
                                   ? _openLinkedStudy
                                   : null,
                               decisions: _decisions,
+                              feedback: _feedback,
                               clock: widget.clock ?? DateTime.now,
                               onOpenTasks: () =>
                                   setState(() => selectedIndex = 1),

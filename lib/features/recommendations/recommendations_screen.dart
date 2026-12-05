@@ -5,6 +5,8 @@ import '../../domain/models/recommendation_interaction.dart';
 import '../../domain/recommendation_service.dart';
 import 'recommendation_decision_controls.dart';
 import 'recommendation_decisions_controller.dart';
+import 'recommendation_feedback_controller.dart';
+import 'recommendation_feedback_controls.dart';
 import 'recommendations_controller.dart';
 
 class RecommendationsScreen extends StatefulWidget {
@@ -16,11 +18,13 @@ class RecommendationsScreen extends StatefulWidget {
     required this.onOpenAgenda,
     required this.onConfigurePreferences,
     this.decisions,
+    this.feedback,
     this.onRecordStudy,
   });
 
   final RecommendationService service;
   final RecommendationDecisionsController? decisions;
+  final RecommendationFeedbackController? feedback;
   final void Function(RecommendationDecision, String)? onRecordStudy;
   final DateTime Function() clock;
   final VoidCallback onOpenTasks;
@@ -46,6 +50,7 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
         widget.service,
         clock: widget.clock,
         decisions: widget.decisions,
+        feedback: widget.feedback,
       )..load();
 
   @override
@@ -53,7 +58,8 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.service != widget.service ||
         oldWidget.clock != widget.clock ||
-        oldWidget.decisions != widget.decisions) {
+        oldWidget.decisions != widget.decisions ||
+        oldWidget.feedback != widget.feedback) {
       _controller.dispose();
       _controller = _createController();
     }
@@ -78,13 +84,19 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: Listenable.merge([_controller, widget.decisions]),
+        animation: Listenable.merge([
+          _controller,
+          widget.decisions,
+          widget.feedback,
+        ]),
         builder: (context, _) {
           final now = widget.clock().toLocal();
           final today = DateTime(now.year, now.month, now.day);
           final stale = _controller.isStale;
           final decisions = widget.decisions;
           final pending = decisions?.pendingRequest;
+          final feedback = widget.feedback;
+          final pendingFeedback = feedback?.pendingRequest;
           final isVisible = !stale &&
               !_controller.loading &&
               _controller.result is RecommendationReady;
@@ -132,6 +144,12 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
                       pending != null &&
                       (!isVisible || pending.identity != decisions.identity))
                     _pendingDecision(decisions),
+                  if (feedback != null &&
+                      pendingFeedback != null &&
+                      (!isVisible ||
+                          pendingFeedback.decisionId !=
+                              decisions?.decision?.id))
+                    _pendingFeedback(feedback),
                   if (_controller.loading ||
                       (stale && _controller.day != today))
                     const Card(
@@ -274,12 +292,36 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
     );
   }
 
+  Widget _pendingFeedback(RecommendationFeedbackController feedback) {
+    final identity = feedback.pendingIdentity!;
+    final start = identity.suggestedStartAt.toLocal();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Valoración pendiente',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            Text(feedback.pendingTitle!),
+            Text('${_dateTime(start)} · ${identity.suggestedMinutes} min'),
+            const SizedBox(height: 8),
+            PendingRecommendationFeedback(controller: feedback),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _ready(Recommendation recommendation) {
     final decisions = widget.decisions;
-    final accepted = decisions?.decision;
+    final decision = decisions?.decision;
+    final feedback = widget.feedback;
     final canRecord = widget.onRecordStudy != null &&
         decisions?.canChoose == true &&
-        accepted?.value == RecommendationDecisionValue.accepted;
+        decision?.value == RecommendationDecisionValue.accepted;
     final task = recommendation.task;
     final slot = recommendation.slot;
     final sessionEnd = slot.startMinute + recommendation.suggestedMinutes;
@@ -339,14 +381,24 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
                         current is! RecommendationReady ||
                         !identical(current.recommendation, recommendation) ||
                         !decisions.canChoose ||
-                        !identical(decisions.decision, accepted)) {
+                        !identical(decisions.decision, decision)) {
                       return;
                     }
-                    widget.onRecordStudy?.call(accepted!, task.title);
+                    widget.onRecordStudy?.call(decision!, task.title);
                   },
                   icon: const Icon(Icons.add_task),
                   label: const Text('Registrar avance'),
                 ),
+            ],
+            if (feedback != null &&
+                decision != null &&
+                feedback.decisionId == decision.id) ...[
+              const Divider(height: 32),
+              RecommendationFeedbackControls(
+                controller: feedback,
+                onRate: (useful) =>
+                    _controller.rate(recommendation, decision, useful),
+              ),
             ],
           ],
         ),
