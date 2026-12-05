@@ -6,6 +6,7 @@ import '../../domain/models.dart';
 import '../../domain/models/recommendation_interaction.dart';
 import '../../domain/recommendation_service.dart';
 import 'recommendation_decisions_controller.dart';
+import 'recommendation_feedback_controller.dart';
 
 /// Estado de Hoy. Cada lectura usa un reloj local nuevo y descarta respuestas
 /// de una lectura anterior o de una pantalla que ya se cerró.
@@ -14,10 +15,14 @@ class RecommendationsController extends ChangeNotifier {
     this.service, {
     required this.clock,
     this.decisions,
-  });
+    this.feedback,
+  }) {
+    if (feedback != null) decisions?.addListener(_syncFeedback);
+  }
 
   final RecommendationService service;
   final RecommendationDecisionsController? decisions;
+  final RecommendationFeedbackController? feedback;
   final DateTime Function() clock;
   RecommendationResult? result;
   DateTime? day;
@@ -67,6 +72,25 @@ class RecommendationsController extends ChangeNotifier {
     if (!_disposed && !loading && !isStale) await decisions?.retryLookup();
   }
 
+  void _syncFeedback() => feedback?.show(decisions?.decision);
+
+  Future<void> rate(
+    Recommendation recommendation,
+    RecommendationDecision decision,
+    bool useful,
+  ) async {
+    final current = result;
+    if (_disposed ||
+        loading ||
+        isStale ||
+        current is! RecommendationReady ||
+        !identical(current.recommendation, recommendation) ||
+        decisions?.decision?.id != decision.id) {
+      return;
+    }
+    await feedback?.rate(decision, useful, recommendation.task.title);
+  }
+
   /// Se llama al recuperar el foco y en los límites programados. Un rebuild
   /// ordinario no consulta repositorios.
   Future<void> refreshIfStale() async {
@@ -108,6 +132,7 @@ class RecommendationsController extends ChangeNotifier {
     result = null;
     staleResponse = false;
     loading = true;
+    feedback?.show(null);
     decisions?.show(null);
     notifyListeners();
     RecommendationResult next;
@@ -136,6 +161,7 @@ class RecommendationsController extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (feedback != null) decisions?.removeListener(_syncFeedback);
     _disposed = true;
     _generation++;
     _boundaryTimer?.cancel();

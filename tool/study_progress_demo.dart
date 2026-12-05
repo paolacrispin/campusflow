@@ -13,8 +13,10 @@ import 'package:flutter/material.dart';
 
 import 'support/study_progress_fixture.dart';
 
-void main() {
-  const user = 'demo-hu11';
+void main() => runStudyInteractionsDemo();
+
+void runStudyInteractionsDemo({bool enableFeedback = false}) {
+  final user = enableFeedback ? 'demo-hu12' : 'demo-hu11';
   final now = DateTime(2026, 12, 4, 10);
   final fixture = [
     TaskItem(
@@ -23,8 +25,8 @@ void main() {
       title: 'Ejemplo: preparar presentación',
       dueAt: now.add(const Duration(days: 1)),
       priority: 3,
-      estimatedMinutes: 90,
-      remainingMinutes: 60,
+      estimatedMinutes: enableFeedback ? 140 : 90,
+      remainingMinutes: enableFeedback ? 120 : 60,
     ),
     TaskItem(
       id: 'demo-reading',
@@ -40,11 +42,13 @@ void main() {
       FixtureStudyTasks(interactions, fixture.map((task) => task.id).toList());
   runApp(
     StudentPlannerApp(
-      repository: const _DemoAuth(user),
+      repository: _DemoAuth(user),
       clock: () => now,
       taskRepositoryFactory: (_) => tasks,
       recommendationDecisionRepositoryFactory: (_) => interactions,
       studySessionRepositoryFactory: (_) => interactions,
+      recommendationFeedbackRepositoryFactory:
+          enableFeedback ? (_) => interactions : null,
       studyPreferencesRepositoryFactory: (_) =>
           InMemoryStudyPreferencesRepository(
         const StudyPreferences(startMinute: 8 * 60, endMinute: 12 * 60),
@@ -58,8 +62,10 @@ void main() {
           personalBlocks: InMemoryPersonalBlockRepository(),
         ),
       ),
-      scheduleBuilder: (_) => const Center(
-        child: Text('Demostración HU-11 · Datos sintéticos en memoria'),
+      scheduleBuilder: (_) => Center(
+        child: Text(
+          'Demostración ${enableFeedback ? 'HU-12' : 'HU-11'} · Datos sintéticos en memoria',
+        ),
       ),
     ),
   );
