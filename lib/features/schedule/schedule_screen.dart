@@ -14,6 +14,7 @@ import 'import_review_controller.dart';
 import 'import_review_models.dart';
 import 'import_review_page.dart';
 import 'pdf_selection.dart';
+import 'schedule_visibility.dart';
 import 'upsa_pdf_parser.dart';
 import 'manual_classes_section.dart';
 
@@ -65,16 +66,26 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   String? message;
   UpsaScheduleResult? draft;
   List<dynamic> savedBlocks = [];
+  bool _visible = false;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
     super.initState();
     repository = widget.repository ??
         SupabaseScheduleRepository(Supabase.instance.client);
-    loadSchedule();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final wasVisible = _visible;
+    _visible = ScheduleVisibility.isVisibleOf(context);
+    if (_visible && !wasVisible) loadSchedule();
   }
 
   Future<void> loadSchedule() async {
+    final generation = ++_loadGeneration;
     try {
       final loader = widget.loadSavedBlocks;
       final blocks = loader != null
@@ -83,14 +94,17 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
               ? await (repository as SupabaseScheduleRepository)
                   .getScheduleBlocks()
               : <dynamic>[];
-      if (mounted) setState(() => savedBlocks = blocks);
+      if (mounted && generation == _loadGeneration) {
+        setState(() => savedBlocks = blocks);
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted && _visible && generation == _loadGeneration) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('No se pudo cargar el horario. Intenta de nuevo.'),
           ),
         );
+      }
     }
   }
 

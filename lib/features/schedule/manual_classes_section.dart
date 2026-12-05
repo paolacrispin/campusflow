@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../domain/models/subject.dart';
 import '../../domain/repositories/manual_class_repository.dart';
 import '../../domain/repositories/subject_repository.dart';
+import 'schedule_visibility.dart';
 
 const _days = [
   '',
@@ -62,33 +63,41 @@ class _ManualClassesSectionState extends State<ManualClassesSection> {
   bool _loading = true;
   bool _busy = false;
   String? _loadError;
+  bool _visible = false;
+  int _loadGeneration = 0;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final wasVisible = _visible;
+    _visible = ScheduleVisibility.isVisibleOf(context);
+    if (_visible && !wasVisible) _load();
   }
 
   Future<void> _load() async {
+    final generation = ++_loadGeneration;
+    bool isCurrent() => mounted && generation == _loadGeneration;
     setState(() {
       _loading = true;
       _loadError = null;
     });
     try {
       final subjects = await widget.subjectRepository.getSubjects();
+      if (!isCurrent()) return;
       final classes = await widget.repository.getManualClasses();
-      if (mounted)
-        setState(() {
-          _subjects = subjects;
-          _classes = classes;
-        });
+      if (!isCurrent()) return;
+      setState(() {
+        _subjects = subjects;
+        _classes = classes;
+      });
     } catch (_) {
-      if (mounted)
+      if (isCurrent()) {
         setState(
           () => _loadError = 'No se pudieron cargar las clases y materias.',
         );
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (isCurrent()) setState(() => _loading = false);
     }
   }
 
@@ -142,6 +151,8 @@ class _ManualClassesSectionState extends State<ManualClassesSection> {
       if (!mounted) return;
       setState(() => _classes.removeWhere((item) => item.id == block.id));
       _message('Clase eliminada.');
+      // Una recarga iniciada antes del borrado puede contener la clase.
+      if (_loading) await _load();
     } catch (error) {
       if (mounted) _message(_errorMessage(error));
     } finally {
