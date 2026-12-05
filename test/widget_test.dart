@@ -73,7 +73,7 @@ void main() {
     final auth = FakeAuth();
     await mount(tester, auth);
     expect(find.text('Inicia sesión'), findsOneWidget);
-    expect(find.text('DABE · Student Planner'), findsNothing);
+    expect(find.byType(StarterHome), findsNothing);
     await tester.tap(find.text('Ingresar'));
     await tester.pump();
     expect(find.text('Ingresa un correo válido.'), findsOneWidget);
@@ -86,17 +86,18 @@ void main() {
     await fill(tester);
     await tester.tap(find.text('Ingresar'));
     await tester.pumpAndSettle();
-    expect(find.text('DABE · Student Planner'), findsOneWidget);
+    expect(find.byType(StarterHome), findsOneWidget);
+    expect(find.text('CampusFlow'), findsOneWidget);
     await tester.tap(find.text('Cerrar sesión'));
     await tester.pumpAndSettle();
     expect(find.text('Inicia sesión'), findsOneWidget);
     auth.user = const AuthUser('user-b');
     auth.changes.add(auth.user);
     await tester.pumpAndSettle();
-    expect(find.text('DABE · Student Planner'), findsOneWidget);
+    expect(find.byType(StarterHome), findsOneWidget);
     auth.changes.add(null);
     await tester.pumpAndSettle();
-    expect(find.text('DABE · Student Planner'), findsNothing);
+    expect(find.byType(StarterHome), findsNothing);
   });
   testWidgets('la navegación autenticada abre tareas', (tester) async {
     final auth = FakeAuth(const AuthUser('user-a'));
@@ -232,7 +233,7 @@ void main() {
       (tester) async {
     final auth = FakeAuth(const AuthUser('restored'));
     await mount(tester, auth);
-    expect(find.text('DABE · Student Planner'), findsOneWidget);
+    expect(find.byType(StarterHome), findsOneWidget);
     auth.user = null;
     auth.changes.addError(Exception('synthetic'));
     await tester.pumpAndSettle();
@@ -242,10 +243,10 @@ void main() {
       (tester) async {
     final auth = FakeAuth(const AuthUser('restored'));
     await mount(tester, auth);
-    expect(find.text('DABE · Student Planner'), findsOneWidget);
+    expect(find.byType(StarterHome), findsOneWidget);
     auth.changes.addError(Exception('synthetic consumed callback'));
     await tester.pumpAndSettle();
-    expect(find.text('DABE · Student Planner'), findsOneWidget);
+    expect(find.byType(StarterHome), findsOneWidget);
     expect(find.text('Inicia sesión'), findsNothing);
     await tester.tap(find.text('Cerrar sesión'));
     await tester.pumpAndSettle();
@@ -266,7 +267,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('DABE · Student Planner'), findsNothing);
+    expect(find.byType(StarterHome), findsNothing);
     expect(auth.calls, 1);
   });
   testWidgets('registro con sesión activa entra sin confirmar', (tester) async {
@@ -277,7 +278,7 @@ void main() {
     await fill(tester);
     await tester.tap(find.text('Crear cuenta'));
     await tester.pumpAndSettle();
-    expect(find.text('DABE · Student Planner'), findsOneWidget);
+    expect(find.byType(StarterHome), findsOneWidget);
   });
   testWidgets('muestra error seguro de autenticación', (tester) async {
     final auth = FakeAuth()
@@ -287,6 +288,6 @@ void main() {
     await tester.tap(find.text('Ingresar'));
     await tester.pumpAndSettle();
     expect(find.text('Correo o contraseña incorrectos.'), findsOneWidget);
-    expect(find.text('DABE · Student Planner'), findsNothing);
+    expect(find.byType(StarterHome), findsNothing);
   });
 }

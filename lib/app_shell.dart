@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'data/in_memory_task_repository.dart';
 import 'data/in_memory_subject_repository.dart';
 import 'data/in_memory_study_preferences_repository.dart';
+import 'design_system/campus_theme.dart';
 import 'domain/auth_repository.dart';
 import 'domain/recommendation_service.dart';
 import 'domain/models/recommendation_interaction.dart';
@@ -63,12 +64,9 @@ class StudentPlannerApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'DABE · Organizador universitario',
+      title: 'CampusFlow',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: const Color(0xFF2563EB),
-      ),
+      theme: CampusTheme.light,
       home: AuthGate(
         repository: repository,
         signedInBuilder: (_) {
@@ -243,7 +241,7 @@ class _StarterHomeState extends State<StarterHome> {
     final study = _study;
     final page = _tabBody(context, study);
     return Scaffold(
-      appBar: AppBar(title: const Text('DABE · Student Planner')),
+      appBar: AppBar(title: const Text('CampusFlow')),
       body: _showStudy && study != null
           ? StudyProgressScreen(
               controller: study,

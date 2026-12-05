@@ -9,6 +9,7 @@ import 'data/supabase_personal_block_repository.dart';
 import 'data/supabase_schedule_repository.dart';
 import 'data/supabase_study_preferences_repository.dart';
 import 'app_shell.dart';
+import 'design_system/campus_theme.dart';
 import 'domain/availability_service.dart';
 import 'domain/recommendation_service.dart';
 import 'features/agenda/weekly_agenda_screen.dart';
@@ -88,6 +89,8 @@ class _StartupMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+        title: 'CampusFlow',
+        theme: CampusTheme.light,
         home: Scaffold(
           body: Center(
             child: Padding(
