@@ -301,11 +301,11 @@ void main() {
     await tester.pumpWidget(screen(service, clock: () => now));
     service.pending.removeAt(0).complete(const RecommendationNoTasks());
     await tester.pumpAndSettle();
-    expect(find.text('30/11/2026'), findsOneWidget);
+    expect(find.text('Lunes, 30 de noviembre'), findsOneWidget);
     now = DateTime(2026, 12, 1);
     await tester.pump(const Duration(minutes: 1));
     expect(service.calls, 2);
-    expect(find.text('01/12/2026'), findsOneWidget);
+    expect(find.text('Martes, 1 de diciembre'), findsOneWidget);
     service.pending.removeAt(0).complete(const RecommendationNoTasks());
     await tester.pumpAndSettle();
     await tester.pump(const Duration(minutes: 2));
@@ -441,7 +441,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('Configura primero'), findsOneWidget);
-    await tester.tap(find.text('Configurar preferencias'));
+    await tapDecisionControl(tester, find.text('Configurar preferencias'));
     await tester.pumpAndSettle();
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(0), '10:00');
@@ -455,7 +455,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Proyecto sintético'), findsOneWidget);
 
-    await tester.tap(find.text('Configurar preferencias de estudio'));
+    await tester.tap(find.text('Preferencias'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(1), '10:10');
     await tester.ensureVisible(find.text('Guardar preferencias'));
