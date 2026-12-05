@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../design_system/campus_components.dart';
+import '../../design_system/campus_tokens.dart';
 import '../../domain/models.dart';
 import '../../domain/models/recommendation_interaction.dart';
 import '../../domain/recommendation_service.dart';
@@ -8,6 +10,7 @@ import 'recommendation_decisions_controller.dart';
 import 'recommendation_feedback_controller.dart';
 import 'recommendation_feedback_controls.dart';
 import 'recommendations_controller.dart';
+import 'today_dashboard_sections.dart';
 
 class RecommendationsScreen extends StatefulWidget {
   const RecommendationsScreen({
@@ -20,6 +23,7 @@ class RecommendationsScreen extends StatefulWidget {
     this.decisions,
     this.feedback,
     this.onRecordStudy,
+    this.isSessionCurrent,
   });
 
   final RecommendationService service;
@@ -27,6 +31,7 @@ class RecommendationsScreen extends StatefulWidget {
   final RecommendationFeedbackController? feedback;
   final void Function(RecommendationDecision, String)? onRecordStudy;
   final DateTime Function() clock;
+  final bool Function()? isSessionCurrent;
   final VoidCallback onOpenTasks;
   final VoidCallback onOpenAgenda;
   final Future<void> Function() onConfigurePreferences;
@@ -51,6 +56,7 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
         clock: widget.clock,
         decisions: widget.decisions,
         feedback: widget.feedback,
+        isSessionCurrent: () => widget.isSessionCurrent?.call() != false,
       )..load();
 
   @override
@@ -105,86 +111,126 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
               if (mounted) _controller.refreshIfStale();
             });
           }
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: ListView(
-                key: const ValueKey('recommendations-today'),
-                padding: const EdgeInsets.all(20),
-                children: [
-                  Text(
-                    'Hoy',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _date(today),
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+          final loading =
+              _controller.loading || (stale && _controller.day != today);
+          final dashboard = loading ? null : _controller.dashboard;
+          final upcoming = TodayUpcomingTasks(
+            dashboard: dashboard,
+            loading: loading,
+            onOpenTasks: widget.onOpenTasks,
+          );
+          final feature = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (decisions != null &&
+                  pending != null &&
+                  (!isVisible || pending.identity != decisions.identity))
+                _pendingDecision(decisions),
+              if (feedback != null &&
+                  pendingFeedback != null &&
+                  (!isVisible ||
+                      pendingFeedback.decisionId != decisions?.decision?.id))
+                _pendingFeedback(feedback),
+              if (loading)
+                const CampusCard(
+                  child: Row(
                     children: [
-                      OutlinedButton.icon(
-                        onPressed: _configure,
-                        icon: const Icon(Icons.tune),
-                        label: const Text('Configurar preferencias de estudio'),
+                      CircularProgressIndicator(
+                        semanticsLabel: 'Cargando recomendación',
                       ),
-                      OutlinedButton.icon(
-                        onPressed:
-                            _controller.loading ? null : _controller.load,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Actualizar recomendación'),
-                      ),
+                      SizedBox(width: CampusSpace.md),
+                      Expanded(child: Text('Buscando una recomendación…')),
                     ],
                   ),
-                  const SizedBox(height: 20),
-                  if (decisions != null &&
-                      pending != null &&
-                      (!isVisible || pending.identity != decisions.identity))
-                    _pendingDecision(decisions),
-                  if (feedback != null &&
-                      pendingFeedback != null &&
-                      (!isVisible ||
-                          pendingFeedback.decisionId !=
-                              decisions?.decision?.id))
-                    _pendingFeedback(feedback),
-                  if (_controller.loading ||
-                      (stale && _controller.day != today))
-                    const Card(
-                      child: Padding(
-                        padding: EdgeInsets.all(20),
-                        child: Row(
+                )
+              else if (stale)
+                _empty(
+                  Icons.update,
+                  'La recomendación ya no está vigente. Actualízala para ver qué puedes hacer ahora.',
+                  [
+                    TextButton.icon(
+                      onPressed: _controller.load,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Actualizar recomendación'),
+                    ),
+                  ],
+                )
+              else
+                _content(_controller.result),
+            ],
+          );
+          final theme = Theme.of(context).textTheme;
+          final dashboardAction = TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: CampusSpace.xs),
+          );
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = MediaQuery.sizeOf(context).width >=
+                      CampusBreakpoints.desktop &&
+                  constraints.maxWidth >=
+                      760 * MediaQuery.textScalerOf(context).scale(16) / 16;
+              final padding = wide ? CampusSpace.xxl : CampusSpace.md;
+              return SingleChildScrollView(
+                key: const ValueKey('recommendations-today'),
+                padding: EdgeInsets.all(padding),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1160),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(todaySpanishDate(today), style: theme.labelLarge),
+                        const SizedBox(height: CampusSpace.xxs),
+                        Semantics(
+                          header: true,
+                          child: Text('¡Hola!', style: theme.displaySmall),
+                        ),
+                        const Text('Cada pequeño avance cuenta.'),
+                        const SizedBox(height: CampusSpace.md),
+                        TodaySummary(dashboard: dashboard, loading: loading),
+                        const SizedBox(height: CampusSpace.xs),
+                        Wrap(
+                          spacing: CampusSpace.xs,
+                          runSpacing: CampusSpace.xxs,
                           children: [
-                            CircularProgressIndicator(
-                              semanticsLabel: 'Cargando recomendación',
+                            Tooltip(
+                              message: 'Configurar preferencias de estudio',
+                              child: TextButton.icon(
+                                style: dashboardAction,
+                                onPressed: _configure,
+                                icon: const Icon(Icons.tune),
+                                label: const Text('Preferencias'),
+                              ),
                             ),
-                            SizedBox(width: 16),
-                            Expanded(
-                              child: Text('Buscando una recomendación…'),
+                            TextButton.icon(
+                              style: dashboardAction,
+                              onPressed: loading ? null : _controller.load,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('Actualizar recomendación'),
                             ),
                           ],
                         ),
-                      ),
-                    )
-                  else if (stale)
-                    _empty(
-                      Icons.update,
-                      'La recomendación ya no está vigente. Actualízala para ver qué puedes hacer ahora.',
-                      [
-                        TextButton.icon(
-                          onPressed: _controller.load,
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Actualizar recomendación'),
-                        ),
+                        const SizedBox(height: CampusSpace.sm),
+                        if (wide)
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(flex: 3, child: feature),
+                              const SizedBox(width: CampusSpace.xl),
+                              Expanded(flex: 2, child: upcoming),
+                            ],
+                          )
+                        else ...[
+                          feature,
+                          const SizedBox(height: CampusSpace.xl),
+                          upcoming,
+                        ],
                       ],
-                    )
-                  else
-                    _content(_controller.result),
-                ],
-              ),
-            ),
+                    ),
+                  ),
+                ),
+              );
+            },
           );
         },
       );
@@ -259,7 +305,7 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, size: 32, semanticLabel: message),
+              Icon(icon, size: 32),
               const SizedBox(height: 12),
               Text(message, style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 12),
@@ -283,7 +329,7 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Text(decisions.pendingTitle!),
-            Text('${_dateTime(start)} · ${identity.suggestedMinutes} min'),
+            Text('${todayDateTime(start)} · ${identity.suggestedMinutes} min'),
             const SizedBox(height: 8),
             PendingRecommendationDecision(controller: decisions),
           ],
@@ -306,7 +352,7 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Text(feedback.pendingTitle!),
-            Text('${_dateTime(start)} · ${identity.suggestedMinutes} min'),
+            Text('${todayDateTime(start)} · ${identity.suggestedMinutes} min'),
             const SizedBox(height: 8),
             PendingRecommendationFeedback(controller: feedback),
           ],
@@ -325,93 +371,106 @@ class _RecommendationsScreenState extends State<RecommendationsScreen>
     final task = recommendation.task;
     final slot = recommendation.slot;
     final sessionEnd = slot.startMinute + recommendation.suggestedMinutes;
-    final priority =
-        switch (task.priority) { 3 => 'Alta', 2 => 'Media', _ => 'Baja' };
-    return Card(
+    final priority = todayPriority(task.priority);
+    final subject = _controller.dashboard?.subjectNames[task.id];
+    final theme = Theme.of(context).textTheme;
+    return CampusCard(
       key: const ValueKey('recommendation-ready'),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Tarea recomendada',
-              style: Theme.of(context).textTheme.labelLarge,
+      featured: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              'Tu próximo paso',
+              style: theme.labelLarge?.copyWith(color: CampusColors.lime),
             ),
-            const SizedBox(height: 8),
-            Text(task.title, style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 12),
-            Text('Prioridad: $priority'),
-            Text('Fecha límite: ${_dateTime(task.dueAt.toLocal())}'),
-            Text('Minutos pendientes: ${task.remainingMinutes}'),
-            const Divider(height: 32),
-            Text(
-              'Sesión sugerida',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            Text(
-              '${_time(slot.startMinute)}–${_time(sessionEnd)} · ${recommendation.suggestedMinutes} minutos',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            Text('Inicio sugerido: ${_time(slot.startMinute)}'),
-            Text('Fin sugerido: ${_time(sessionEnd)}'),
-            const SizedBox(height: 12),
-            Text(
-              'Intervalo disponible: ${_time(slot.startMinute)}–${_time(slot.endMinute)} (${slot.minutes} minutos)',
-            ),
-            const Divider(height: 32),
-            Text(
-              'Por qué se recomienda',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 4),
-            Text(recommendation.reason),
-            if (decisions != null) ...[
-              const Divider(height: 32),
-              RecommendationDecisionControls(
-                controller: decisions,
-                onChoose: (value) => _controller.choose(recommendation, value),
-                onRetryLookup: _controller.retryDecisionLookup,
+          ),
+          const SizedBox(height: CampusSpace.xs),
+          Text(
+            task.title,
+            style: theme.headlineMedium?.copyWith(color: CampusColors.surface),
+          ),
+          if (subject != null) Text(subject),
+          const SizedBox(height: CampusSpace.sm),
+          CampusStatusChip(
+            label: 'Prioridad: $priority',
+            tone: todayPriorityTone(task.priority),
+            icon: Icons.flag_outlined,
+          ),
+          const SizedBox(height: CampusSpace.xs),
+          Text('Fecha límite: ${todayDateTime(task.dueAt.toLocal())}'),
+          Text('Minutos pendientes: ${task.remainingMinutes}'),
+          const Divider(height: CampusSpace.xxl, color: CampusColors.mint),
+          Text(
+            'Sesión sugerida',
+            style: theme.labelLarge?.copyWith(color: CampusColors.lime),
+          ),
+          Text(
+            '${todayTime(slot.startMinute)}–${todayTime(sessionEnd)} · ${recommendation.suggestedMinutes} minutos',
+            style: theme.titleLarge?.copyWith(color: CampusColors.surface),
+          ),
+          const SizedBox(height: CampusSpace.xxs),
+          Text(
+            'Intervalo disponible: ${todayTime(slot.startMinute)}–${todayTime(slot.endMinute)} (${slot.minutes} minutos)',
+          ),
+          const SizedBox(height: CampusSpace.sm),
+          Text(
+            'Por qué se recomienda',
+            style: theme.labelLarge?.copyWith(color: CampusColors.lime),
+          ),
+          Text(recommendation.reason),
+          if (decisions != null) ...[
+            const SizedBox(height: CampusSpace.md),
+            CampusCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  RecommendationDecisionControls(
+                    controller: decisions,
+                    onChoose: (value) =>
+                        _controller.choose(recommendation, value),
+                    onRetryLookup: _controller.retryDecisionLookup,
+                  ),
+                  if (canRecord)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () {
+                          final current = _controller.result;
+                          if (_controller.isStale ||
+                              current is! RecommendationReady ||
+                              !identical(
+                                current.recommendation,
+                                recommendation,
+                              ) ||
+                              !decisions.canChoose ||
+                              !identical(decisions.decision, decision)) {
+                            return;
+                          }
+                          widget.onRecordStudy?.call(decision!, task.title);
+                        },
+                        icon: const Icon(Icons.add_task),
+                        label: const Text('Registrar avance'),
+                      ),
+                    ),
+                  if (feedback != null &&
+                      decision != null &&
+                      feedback.decisionId == decision.id) ...[
+                    const Divider(height: CampusSpace.xl),
+                    RecommendationFeedbackControls(
+                      controller: feedback,
+                      onRate: (useful) =>
+                          _controller.rate(recommendation, decision, useful),
+                    ),
+                  ],
+                ],
               ),
-              if (canRecord)
-                TextButton.icon(
-                  onPressed: () {
-                    final current = _controller.result;
-                    if (_controller.isStale ||
-                        current is! RecommendationReady ||
-                        !identical(current.recommendation, recommendation) ||
-                        !decisions.canChoose ||
-                        !identical(decisions.decision, decision)) {
-                      return;
-                    }
-                    widget.onRecordStudy?.call(decision!, task.title);
-                  },
-                  icon: const Icon(Icons.add_task),
-                  label: const Text('Registrar avance'),
-                ),
-            ],
-            if (feedback != null &&
-                decision != null &&
-                feedback.decisionId == decision.id) ...[
-              const Divider(height: 32),
-              RecommendationFeedbackControls(
-                controller: feedback,
-                onRate: (useful) =>
-                    _controller.rate(recommendation, decision, useful),
-              ),
-            ],
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
 }
-
-String _date(DateTime date) =>
-    '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
-
-String _dateTime(DateTime date) =>
-    '${_date(date)} ${_time(date.hour * 60 + date.minute)}';
-
-String _time(int minute) =>
-    '${(minute ~/ 60).toString().padLeft(2, '0')}:${(minute % 60).toString().padLeft(2, '0')}';

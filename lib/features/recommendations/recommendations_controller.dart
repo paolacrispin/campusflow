@@ -7,6 +7,7 @@ import '../../domain/models/recommendation_interaction.dart';
 import '../../domain/recommendation_service.dart';
 import 'recommendation_decisions_controller.dart';
 import 'recommendation_feedback_controller.dart';
+import 'today_dashboard_service.dart';
 
 /// Estado de Hoy. Cada lectura usa un reloj local nuevo y descarta respuestas
 /// de una lectura anterior o de una pantalla que ya se cerró.
@@ -16,6 +17,7 @@ class RecommendationsController extends ChangeNotifier {
     required this.clock,
     this.decisions,
     this.feedback,
+    this.isSessionCurrent,
   }) {
     if (feedback != null) decisions?.addListener(_syncFeedback);
   }
@@ -24,6 +26,8 @@ class RecommendationsController extends ChangeNotifier {
   final RecommendationDecisionsController? decisions;
   final RecommendationFeedbackController? feedback;
   final DateTime Function() clock;
+  final bool Function()? isSessionCurrent;
+  TodayDashboardData? dashboard;
   RecommendationResult? result;
   DateTime? day;
   bool loading = false;
@@ -124,24 +128,41 @@ class RecommendationsController extends ChangeNotifier {
   }
 
   Future<void> load() async {
+    if (_disposed || isSessionCurrent?.call() == false) return;
     _boundaryTimer?.cancel();
     final generation = ++_generation;
     final now = clock().toLocal();
     final localDay = _localDay(now);
     day = localDay;
     result = null;
+    dashboard = null;
     staleResponse = false;
     loading = true;
     feedback?.show(null);
     decisions?.show(null);
     notifyListeners();
+    bool isCurrent() =>
+        !_disposed &&
+        generation == _generation &&
+        isSessionCurrent?.call() != false;
     RecommendationResult next;
+    TodayDashboardData? data;
     try {
-      next = await service.nextForDay(day: localDay, now: now);
+      final source = service;
+      if (source is TodayDashboardService) {
+        data = await source.loadDashboard(
+          day: localDay,
+          now: now,
+          isCurrent: isCurrent,
+        );
+        next = data.recommendation;
+      } else {
+        next = await source.nextForDay(day: localDay, now: now);
+      }
     } catch (error) {
       next = RecommendationLoadFailed(RecommendationSource.tasks, error);
     }
-    if (_disposed || generation != _generation) return;
+    if (!isCurrent()) return;
     // Una lectura que cruzó medianoche ya no representa la fecha vigente.
     final current = clock().toLocal();
     if (_localDay(current) != localDay) {
@@ -149,6 +170,7 @@ class RecommendationsController extends ChangeNotifier {
       return;
     }
     result = next;
+    dashboard = data;
     staleResponse = next is RecommendationReady &&
         !current.isBefore(_sessionEnd(next.recommendation));
     loading = false;

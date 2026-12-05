@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../design_system/campus_theme.dart';
 import '../../domain/models/interaction_failure.dart';
 import '../../domain/models/recommendation_interaction.dart';
 import 'recommendation_decisions_controller.dart';
@@ -53,7 +54,8 @@ class RecommendationDecisionControls extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            FilledButton.tonalIcon(
+            FilledButton.icon(
+              style: CampusTheme.featuredButton,
               key: const ValueKey('accept-recommendation'),
               onPressed: controller.canChoose &&
                       confirmed != RecommendationDecisionValue.accepted

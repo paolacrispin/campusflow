@@ -426,6 +426,8 @@ class _StarterHomeState extends State<StarterHome> {
     return RecommendationsScreen(
       key: ValueKey((study?.taskRefreshVersion, _preferencesRevision)),
       service: service,
+      isSessionCurrent: () =>
+          widget.authRepository.currentUser?.id == widget.userId,
       onRecordStudy: study?.canOpen == true ? _openLinkedStudy : null,
       decisions: _decisions,
       feedback: _feedback,
