@@ -357,7 +357,7 @@ void main() {
     final minutes = find.byType(TextFormField);
     await tester.ensureVisible(minutes);
     await tester.enterText(minutes, '15');
-    await _tap(tester, find.text('Registrar avance'));
+    await _tap(tester, find.text('Guardar avance'));
     expect(find.text('Avance registrado: 15 min.'), findsOneWidget);
     await tester.tap(find.text('Hoy').last);
     await tester.pumpAndSettle();
@@ -432,10 +432,9 @@ void main() {
       await tester.pump();
       expect(openTasks.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
-      if (scale == 1) {
-        await _tap(tester, openTasks);
-        expect(find.byType(TasksScreen), findsOneWidget);
-      }
+      await _tap(tester, openTasks);
+      expect(find.byType(TasksScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   }
 }

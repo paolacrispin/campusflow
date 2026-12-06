@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../design_system/campus_components.dart';
+import '../../design_system/campus_local_date_time.dart';
+import '../../design_system/campus_theme.dart';
+import '../../design_system/campus_tokens.dart';
 import '../../domain/models/interaction_failure.dart';
 import 'study_progress_controller.dart';
 
@@ -24,98 +28,163 @@ class StudyProgressScreen extends StatelessWidget {
         phase == StudyProgressPhase.refreshing;
     final readFailed = phase == StudyProgressPhase.loadFailed ||
         phase == StudyProgressPhase.refreshFailed;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: onBack,
-                icon: const Icon(Icons.arrow_back),
-                label: const Text('Volver'),
+    final text = Theme.of(context).textTheme;
+    final details = CampusCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(controller.title, style: text.titleLarge),
+          if (controller.isLinked) ...[
+            const SizedBox(height: CampusSpace.xs),
+            const Text('Vinculado a la recomendación aceptada'),
+          ],
+          if (task != null) ...[
+            const SizedBox(height: CampusSpace.md),
+            Text('Minutos estimados: ${task.estimatedMinutes}'),
+            Text('Minutos pendientes: ${task.remainingMinutes}'),
+          ],
+          if (task != null && task.isCompleted)
+            const _Status('La tarea está completada.'),
+          if (task != null && !task.isCompleted && task.remainingMinutes == 0)
+            const _Status(
+              'No quedan minutos pendientes. Puedes completar la tarea manualmente en Tareas.',
+            ),
+        ],
+      ),
+    );
+    final form = task != null &&
+            !task.isCompleted &&
+            task.remainingMinutes > 0 &&
+            controller.issue != InteractionIssue.ineligibleDecision
+        ? _StudyForm(
+            key: ValueKey((task.id, controller.taskRefreshVersion)),
+            controller: controller,
+            clock: clock,
+          )
+        : null;
+    final status = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (receipt != null) ...[
+          const SizedBox(height: CampusSpace.sm),
+          Semantics(
+            liveRegion: true,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: CampusColors.mint,
+                borderRadius: BorderRadius.circular(CampusRadius.control),
               ),
-            ),
-            Text(
-              'Registrar minutos estudiados',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 12),
-            Card(
               child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      controller.title,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    if (controller.isLinked)
-                      const Text('Vinculado a la recomendación aceptada'),
-                    if (task != null) ...[
-                      const SizedBox(height: 8),
-                      Text('Minutos estimados: ${task.estimatedMinutes}'),
-                      Text('Minutos pendientes: ${task.remainingMinutes}'),
-                    ],
-                    if (loading || phase == StudyProgressPhase.saving) ...[
-                      const SizedBox(height: 12),
-                      const LinearProgressIndicator(),
-                    ],
-                    if (receipt != null)
-                      _Status(
-                        'Avance registrado: ${receipt.session.details.minutesWorked} min.',
-                      ),
-                    if (phase == StudyProgressPhase.loading)
-                      const _Status('Consultando la tarea…'),
-                    if (phase == StudyProgressPhase.refreshing)
-                      const _Status('Actualizando el saldo…'),
-                    if (phase == StudyProgressPhase.saving)
-                      const _Status('Guardando avance…'),
-                    if (readFailed) ...[
-                      const _Status('No se pudo consultar el saldo actual.'),
-                      TextButton(
-                        onPressed: controller.retry,
-                        child: const Text('Reintentar consulta'),
-                      ),
-                    ],
-                    if (phase == StudyProgressPhase.saveUncertain) ...[
-                      const _Status(
-                        'No se pudo confirmar el guardado. Reintenta el mismo registro.',
-                      ),
-                      TextButton(
-                        onPressed: controller.retry,
-                        child: const Text('Reintentar guardado'),
-                      ),
-                    ],
-                    if (controller.issue case final issue?)
-                      _Status(_issueText(issue)),
-                    if (task != null && task.isCompleted)
-                      const _Status('La tarea está completada.'),
-                    if (task != null &&
-                        !task.isCompleted &&
-                        task.remainingMinutes == 0)
-                      const _Status(
-                        'No quedan minutos pendientes. Puedes completar la tarea manualmente en Tareas.',
-                      ),
-                    if (task != null &&
-                        !task.isCompleted &&
-                        task.remainingMinutes > 0 &&
-                        controller.issue != InteractionIssue.ineligibleDecision)
-                      _StudyForm(
-                        key: ValueKey((task.id, controller.taskRefreshVersion)),
-                        controller: controller,
-                        clock: clock,
-                      ),
-                  ],
+                padding: const EdgeInsets.all(CampusSpace.sm),
+                child: Text(
+                  'Avance registrado: ${receipt.session.details.minutesWorked} min.',
                 ),
               ),
             ),
-          ],
-        ),
-      ),
+          ),
+        ],
+        if (loading || phase == StudyProgressPhase.saving) ...[
+          const SizedBox(height: CampusSpace.sm),
+          const LinearProgressIndicator(),
+          _Status(
+            switch (phase) {
+              StudyProgressPhase.loading => 'Consultando la tarea…',
+              StudyProgressPhase.saving => 'Guardando avance…',
+              _ => 'Actualizando el saldo…',
+            },
+          ),
+        ],
+        if (readFailed) ...[
+          const _Status('No se pudo consultar el saldo actual.'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: controller.retry,
+              child: const Text('Reintentar consulta'),
+            ),
+          ),
+        ],
+        if (phase == StudyProgressPhase.saveUncertain) ...[
+          const _Status(
+            'No se pudo confirmar el guardado. Reintenta el mismo registro.',
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: controller.retry,
+              child: const Text('Reintentar guardado'),
+            ),
+          ),
+        ],
+        if (controller.issue case final issue?) _Status(_issueText(issue)),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >=
+            880 * MediaQuery.textScalerOf(context).scale(16) / 16;
+        return SingleChildScrollView(
+          key: const ValueKey('study-progress-scroll'),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.all(CampusSpace.md),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: wide ? 1000 : 640),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: onBack,
+                      icon: const Icon(Icons.arrow_back),
+                      label: const Text('Volver'),
+                    ),
+                  ),
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      'Registrar minutos estudiados',
+                      style: text.headlineMedium,
+                    ),
+                  ),
+                  const SizedBox(height: CampusSpace.md),
+                  if (form == null) ...[
+                    details,
+                    status,
+                  ] else if (wide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: details),
+                        const SizedBox(width: CampusSpace.md),
+                        Expanded(
+                          flex: 2,
+                          child: CampusCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [form, status],
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else ...[
+                    details,
+                    const SizedBox(height: CampusSpace.sm),
+                    CampusCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [form, status],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -136,6 +205,7 @@ class _StudyForm extends StatefulWidget {
 
 class _StudyFormState extends State<_StudyForm> {
   final _form = GlobalKey<FormState>();
+  final _picker = CampusDialogHost();
   late final TextEditingController _minutes;
   late DateTime _end;
   DateTime? _explicitStart;
@@ -151,6 +221,7 @@ class _StudyFormState extends State<_StudyForm> {
 
   @override
   void dispose() {
+    _picker.dispose();
     _minutes.dispose();
     super.dispose();
   }
@@ -166,28 +237,15 @@ class _StudyFormState extends State<_StudyForm> {
     return _end.subtract(Duration(minutes: minutes));
   }
 
-  String _format(DateTime value) {
-    final labels = MaterialLocalizations.of(context);
-    return '${labels.formatShortDate(value)} · '
-        '${labels.formatTimeOfDay(TimeOfDay.fromDateTime(value))}';
-  }
-
   Future<void> _pick({required bool start}) async {
-    final initial = (start ? _start : _end) ?? _end;
-    final date = await showDatePicker(
-      context: context,
-      initialDate: initial,
+    final value = await _picker.pickLocalDateTime(
+      context,
+      initial: (start ? _start : _end) ?? _end,
       firstDate: DateTime(1),
       lastDate: DateTime(9999, 12, 31),
+      isCurrent: () => widget.controller.canSubmit,
     );
-    if (!mounted || date == null || !widget.controller.canSubmit) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(initial),
-    );
-    if (!mounted || time == null || !widget.controller.canSubmit) return;
-    final value =
-        DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (!mounted || value == null || !widget.controller.canSubmit) return;
     setState(() {
       if (start) {
         _explicitStart = value;
@@ -198,6 +256,7 @@ class _StudyFormState extends State<_StudyForm> {
   }
 
   void _submit() {
+    FocusManager.instance.primaryFocus?.unfocus();
     if (_form.currentState?.validate() != true) return;
     widget.controller.submit(
       minutesText: _minutes.text,
@@ -210,55 +269,89 @@ class _StudyFormState extends State<_StudyForm> {
   Widget build(BuildContext context) {
     final enabled = widget.controller.canSubmit;
     final start = _start;
+    final text = Theme.of(context).textTheme;
     return Form(
       key: _form,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Divider(height: 32),
           TextFormField(
             key: const ValueKey('study-minutes'),
             controller: _minutes,
             enabled: enabled,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Minutos estudiados',
-              border: OutlineInputBorder(),
-            ),
+            decoration: const InputDecoration(labelText: 'Minutos estudiados'),
             validator: widget.controller.validateMinutes,
             onChanged: (_) => setState(() {}),
           ),
-          const SizedBox(height: 12),
-          const Text('Intervalo real de estudio (hora local)'),
+          const SizedBox(height: CampusSpace.md),
           Text(
-            start == null
-                ? 'Inicio: calculado al ingresar los minutos'
-                : 'Inicio: ${_format(start)}',
+            'Intervalo real de estudio (hora local)',
+            style: text.titleMedium,
           ),
-          Text('Fin: ${_format(_end)}'),
-          Wrap(
-            spacing: 8,
-            children: [
-              TextButton(
-                onPressed: enabled ? () => _pick(start: true) : null,
-                child: const Text('Cambiar inicio'),
-              ),
-              TextButton(
-                onPressed: enabled ? () => _pick(start: false) : null,
-                child: const Text('Cambiar fin'),
-              ),
-            ],
+          const SizedBox(height: CampusSpace.xs),
+          _IntervalControl(
+            label: 'Inicio',
+            value: start == null
+                ? 'Se calcula al ingresar los minutos'
+                : campusLocalDateTimeLabel(start),
+            onEdit: enabled ? () => _pick(start: true) : null,
           ),
-          const SizedBox(height: 8),
-          FilledButton.icon(
-            onPressed: enabled ? _submit : null,
-            icon: const Icon(Icons.add_task),
-            label: const Text('Registrar avance'),
+          const SizedBox(height: CampusSpace.xs),
+          _IntervalControl(
+            label: 'Fin',
+            value: campusLocalDateTimeLabel(_end),
+            onEdit: enabled ? () => _pick(start: false) : null,
+          ),
+          const SizedBox(height: CampusSpace.md),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              style: CampusTheme.featuredButton,
+              onPressed: enabled ? _submit : null,
+              icon: const Icon(Icons.check),
+              label: const Text('Guardar avance'),
+            ),
           ),
         ],
       ),
     );
   }
+}
+
+class _IntervalControl extends StatelessWidget {
+  const _IntervalControl({
+    required this.label,
+    required this.value,
+    required this.onEdit,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback? onEdit;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: CampusColors.canvas,
+          borderRadius: BorderRadius.circular(CampusRadius.control),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(CampusSpace.sm),
+          child: Wrap(
+            spacing: CampusSpace.sm,
+            runSpacing: CampusSpace.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('$label: $value'),
+              TextButton(
+                onPressed: onEdit,
+                child: Text('Cambiar ${label.toLowerCase()}'),
+              ),
+            ],
+          ),
+        ),
+      );
 }
 
 class _Status extends StatelessWidget {
@@ -267,7 +360,7 @@ class _Status extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.only(top: CampusSpace.xs),
         child: Semantics(liveRegion: true, child: Text(message)),
       );
 }

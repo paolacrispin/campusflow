@@ -399,6 +399,8 @@ class _StarterHomeState extends State<StarterHome> {
             controller: _tasks,
             refreshVersion: study?.taskRefreshVersion ?? 0,
             onRecordStudy: study?.canOpen == true ? _openTaskStudy : null,
+            isSessionCurrent: () =>
+                widget.authRepository.currentUser?.id == widget.userId,
             userId: widget.userId,
             subjectRepository: widget.subjectRepository,
           ),
