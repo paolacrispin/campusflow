@@ -31,6 +31,8 @@ class _AgendaWeekGridState extends State<AgendaWeekGrid> {
   static const _hourHeight = 56.0;
   static const _dayHeight = 24 * _hourHeight;
   static const _endLabelHeight = 28.0;
+  static const _minTarget = 48.0;
+  static const _eventGutter = 1.0;
   static const _pixelsPerMinute = _hourHeight / 60;
   final _horizontal = ScrollController();
   late final _vertical =
@@ -60,7 +62,10 @@ class _AgendaWeekGridState extends State<AgendaWeekGrid> {
           final placements = widget.entries.map(_place).toList();
           final minWidth = placements.expand((day) => day).fold(
                 104 * scale,
-                (width, item) => math.max(width, item.lanes * 26.0),
+                (width, item) => math.max(
+                  width,
+                  item.lanes * (_minTarget + 2 * _eventGutter),
+                ),
               );
           final cellWidth = math.max(minWidth, available / 7);
           final gridWidth = 7 * cellWidth;
@@ -105,19 +110,40 @@ class _AgendaWeekGridState extends State<AgendaWeekGrid> {
                             ),
                             child: Row(
                               children: [
-                                for (final date in widget.days)
+                                for (final (index, date) in widget.days.indexed)
                                   SizedBox(
                                     width: cellWidth,
-                                    child: TextButton(
-                                      onPressed: () => widget.onSelect(date),
-                                      style: TextButton.styleFrom(
-                                        backgroundColor: date == widget.selected
-                                            ? CampusColors.mint
-                                            : null,
-                                      ),
-                                      child: Text(
-                                        '${agendaShortDays[date.weekday - 1]} ${date.day}',
-                                        textAlign: TextAlign.center,
+                                    child: Focus(
+                                      canRequestFocus: false,
+                                      skipTraversal: true,
+                                      onFocusChange: (focused) {
+                                        if (focused && _horizontal.hasClients) {
+                                          final start = index * cellWidth;
+                                          final end = start + cellWidth;
+                                          final offset = _horizontal.offset;
+                                          if (start < offset ||
+                                              end > offset + available) {
+                                            _horizontal.jumpTo(
+                                              start.clamp(
+                                                0.0,
+                                                horizontalExtent,
+                                              ),
+                                            );
+                                          }
+                                        }
+                                      },
+                                      child: TextButton(
+                                        onPressed: () => widget.onSelect(date),
+                                        style: TextButton.styleFrom(
+                                          backgroundColor:
+                                              date == widget.selected
+                                                  ? CampusColors.mint
+                                                  : null,
+                                        ),
+                                        child: Text(
+                                          '${agendaShortDays[date.weekday - 1]} ${date.day}',
+                                          textAlign: TextAlign.center,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -231,8 +257,8 @@ class _AgendaWeekGridState extends State<AgendaWeekGrid> {
               Positioned(
                 top: box.top,
                 height: box.bottom - box.top,
-                left: width / box.lanes * box.lane + 1,
-                width: width / box.lanes - 2,
+                left: width / box.lanes * box.lane + _eventGutter,
+                width: width / box.lanes - 2 * _eventGutter,
                 child: _EventBlock(
                   key: ValueKey(
                     'agenda-week-event-${box.entry.category.name}-${box.entry.id}',
@@ -266,10 +292,9 @@ class _AgendaWeekGridState extends State<AgendaWeekGrid> {
     }
 
     for (final entry in entries) {
-      const minHeight = 28.0;
       final top =
-          math.min(entry.start * _pixelsPerMinute, _dayHeight - minHeight);
-      final bottom = math.max(entry.end * _pixelsPerMinute, top + minHeight);
+          math.min(entry.start * _pixelsPerMinute, _dayHeight - _minTarget);
+      final bottom = math.max(entry.end * _pixelsPerMinute, top + _minTarget);
       if (top >= groupEnd) finishGroup();
       var lane = laneEnds.indexWhere((end) => end <= top);
       if (lane == -1) {
@@ -296,7 +321,7 @@ class _Placement {
   int lanes = 1;
 }
 
-class _EventBlock extends StatelessWidget {
+class _EventBlock extends StatefulWidget {
   const _EventBlock({
     super.key,
     required this.entry,
@@ -311,82 +336,114 @@ class _EventBlock extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_EventBlock> createState() => _EventBlockState();
+}
+
+class _EventBlockState extends State<_EventBlock> {
+  var _focused = false;
+
+  @override
   Widget build(BuildContext context) {
+    final entry = widget.entry;
+    final intervalHeight = widget.intervalHeight;
     final category = entry.category;
     final label =
         '${entry.title}, ${category.label}, ${agendaTime(entry.start)}–${agendaTime(entry.end)}';
     return Semantics(
       button: true,
       label: label,
-      onTap: onTap,
-      excludeSemantics: true,
       child: Tooltip(
         message: label,
+        excludeFromSemantics: true,
         child: Material(
           type: MaterialType.transparency,
           borderRadius: BorderRadius.circular(CampusRadius.control),
           clipBehavior: Clip.hardEdge,
           child: InkWell(
-            onTap: onTap,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                if (intervalHeight < constraints.maxHeight - 0.01) {
-                  return Stack(
-                    children: [
-                      Positioned(
-                        key: const ValueKey('agenda-week-short-interval'),
-                        top: intervalOffset,
-                        height: intervalHeight,
-                        left: 0,
-                        right: 0,
-                        child: ColoredBox(color: category.tone.foreground),
-                      ),
-                    ],
-                  );
-                }
-                final needsIconOnly = constraints.maxWidth < 52 ||
-                    constraints.maxHeight <
-                        MediaQuery.textScalerOf(context).scale(14) + 13;
-                if (needsIconOnly) {
-                  return Ink(
-                    color: category.tone.background,
-                    child: Center(
-                      child: Icon(
-                        category.icon,
-                        size: 16,
-                        color: category.tone.foreground,
-                      ),
-                    ),
-                  );
-                }
-                return Ink(
-                  color: category.tone.background,
-                  padding: const EdgeInsets.all(CampusSpace.xxs),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        category.icon,
-                        size: 14,
-                        color: category.tone.foreground,
-                      ),
-                      const SizedBox(width: CampusSpace.xxs),
-                      Expanded(
-                        child: Text(
-                          entry.title,
-                          maxLines: constraints.maxHeight > 50 ? 2 : 1,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.labelMedium?.copyWith(
+            onTap: widget.onTap,
+            onFocusChange: (value) => setState(() => _focused = value),
+            child: ExcludeSemantics(
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(CampusRadius.control),
+                  border: _focused
+                      ? Border.all(color: CampusColors.forest, width: 2)
+                      : null,
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (intervalHeight < constraints.maxHeight - 0.01) {
+                      return Ink(
+                        color: category.tone.background,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Positioned(
+                              key: const ValueKey('agenda-week-short-interval'),
+                              top: widget.intervalOffset,
+                              height: intervalHeight,
+                              left: 0,
+                              right: 0,
+                              child:
+                                  ColoredBox(color: category.tone.foreground),
+                            ),
+                            Icon(
+                              category.icon,
+                              size: 16,
+                              color: category.tone.foreground,
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+                    final needsIconOnly = constraints.maxWidth < 52 ||
+                        constraints.maxHeight <
+                            MediaQuery.textScalerOf(context).scale(14) + 13;
+                    if (needsIconOnly) {
+                      return Ink(
+                        color: category.tone.background,
+                        child: Center(
+                          child: Icon(
+                            category.icon,
+                            size: 16,
+                            color: category.tone.foreground,
+                          ),
+                        ),
+                      );
+                    }
+                    return Ink(
+                      color: category.tone.background,
+                      padding: const EdgeInsets.all(CampusSpace.xxs),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            category.icon,
+                            size: 14,
+                            color: category.tone.foreground,
+                          ),
+                          const SizedBox(width: CampusSpace.xxs),
+                          Expanded(
+                            child: Text(
+                              entry.title,
+                              maxLines: constraints.maxHeight > 50 ? 2 : 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelMedium
+                                  ?.copyWith(
                                     color: category.tone.foreground,
                                     fontWeight: FontWeight.w600,
                                   ),
-                        ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                );
-              },
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ),

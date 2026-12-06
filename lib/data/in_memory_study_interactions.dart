@@ -23,6 +23,10 @@ final class InMemoryStudyInteractions {
   InMemoryStudyInteractions(Iterable<TaskItem> tasks)
       : _tasks = {for (final task in tasks) (task.userId, task.id): task};
 
+  /// Lets a demo share one synthetic task store between CRUD and study sessions.
+  InMemoryStudyInteractions.sharedTasks(Map<(String, String), TaskItem> tasks)
+      : _tasks = tasks;
+
   /// Bind to a synthetic authenticated user. Pass null for signed-out tests.
   /// Hooks can delay or throw before work, or after commit to model a lost
   /// response. Use a new scoped adapter when the simulated user changes.

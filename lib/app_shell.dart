@@ -170,7 +170,8 @@ class _StarterHomeState extends State<StarterHome> {
   late final SubjectsController _subjects = SubjectsController(
     widget.subjectRepository,
     tasks: widget.taskRepository,
-    isSessionCurrent: () => widget.authRepository.currentUser?.id == widget.userId,
+    isSessionCurrent: () =>
+        widget.authRepository.currentUser?.id == widget.userId,
   );
 
   @override
@@ -231,7 +232,9 @@ class _StarterHomeState extends State<StarterHome> {
 
   Future<void> _openSettings(WidgetBuilder builder) async {
     if (!_isSessionCurrent()) return;
-    final route = MaterialPageRoute<void>(builder: builder);
+    final route = MaterialPageRoute<void>(
+      builder: (_) => ScaffoldMessenger(child: Builder(builder: builder)),
+    );
     _settingsRoutes.add(route);
     try {
       await Navigator.of(context).push(route);

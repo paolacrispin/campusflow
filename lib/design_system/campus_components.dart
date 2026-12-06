@@ -145,49 +145,55 @@ class CampusNotice extends StatelessWidget {
         ),
         child: Padding(
           padding: const EdgeInsets.all(CampusSpace.md),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (loading)
-                SizedBox.square(
-                  dimension: 24,
-                  child: CircularProgressIndicator(
-                    color: tone.foreground,
-                    strokeWidth: 2.5,
-                  ),
-                )
-              else
-                Icon(icon, color: tone.foreground),
-              const SizedBox(width: CampusSpace.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Semantics(
-                      liveRegion: true,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium!
-                                .copyWith(color: tone.foreground),
-                          ),
-                          const SizedBox(height: CampusSpace.xxs),
-                          Text(message),
-                        ],
-                      ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final enlarged = MediaQuery.textScalerOf(context).scale(16) > 20;
+              final stack = enlarged && constraints.maxWidth < 280;
+              final content = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    liveRegion: true,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium!
+                              .copyWith(color: tone.foreground),
+                        ),
+                        const SizedBox(height: CampusSpace.xxs),
+                        Text(message),
+                      ],
                     ),
-                    if (action case final control?) ...[
-                      const SizedBox(height: CampusSpace.xs),
-                      control,
-                    ],
+                  ),
+                  if (action case final control?) ...[
+                    const SizedBox(height: CampusSpace.xs),
+                    control,
                   ],
-                ),
-              ),
-            ],
+                ],
+              );
+              return Flex(
+                direction: stack ? Axis.vertical : Axis.horizontal,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: CampusSpace.sm,
+                children: [
+                  if (loading)
+                    SizedBox.square(
+                      dimension: 24,
+                      child: CircularProgressIndicator(
+                        color: tone.foreground,
+                        strokeWidth: 2.5,
+                      ),
+                    )
+                  else
+                    Icon(icon, color: tone.foreground),
+                  if (stack) content else Expanded(child: content),
+                ],
+              );
+            },
           ),
         ),
       );

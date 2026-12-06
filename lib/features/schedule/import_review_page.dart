@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../design_system/campus_form_editor.dart';
 import '../../design_system/campus_local_date_time.dart';
+import '../../design_system/campus_tokens.dart';
 
 import 'import_review_controller.dart';
 import 'import_review_models.dart';
@@ -109,11 +111,30 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
       animation: c,
       builder: (context, _) {
         final orphans = c.orphanBlocks;
+        const title = 'Revisar horario importado';
+        final titleStyle = Theme.of(context).textTheme.titleLarge!;
+        final titlePainter = TextPainter(
+          text: TextSpan(text: title, style: titleStyle),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        )..layout();
+        final fitsToolbar =
+            titlePainter.width <= MediaQuery.sizeOf(context).width - 80;
+        titlePainter.dispose();
         return Scaffold(
-          appBar: AppBar(title: const Text('Revisar horario importado')),
+          appBar: AppBar(title: fitsToolbar ? const Text(title) : null),
           body: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (!fitsToolbar)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: CampusSpace.md),
+                  child: Semantics(
+                    header: true,
+                    child: Text(title, style: titleStyle),
+                  ),
+                ),
               _IssuesPanel(
                 title: 'Avisos del lector de PDF',
                 issues: c.parserIssues,
@@ -226,15 +247,39 @@ Widget _field({
   required double width,
   required ValueChanged<String> onChanged,
 }) {
-  return SizedBox(
+  return _ReviewField(
+    label: label,
     width: width,
     child: TextFormField(
       key: key,
       initialValue: value,
-      decoration: InputDecoration(labelText: label, isDense: true),
       onChanged: onChanged,
     ),
   );
+}
+
+class _ReviewField extends StatelessWidget {
+  const _ReviewField({
+    required this.label,
+    required this.width,
+    required this.child,
+  });
+
+  final String label;
+  final double width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+          final compact = constraints.maxWidth < 350;
+          return SizedBox(
+            width: compact ? constraints.maxWidth : width * scale,
+            child: CampusFormField(label: label, child: child),
+          );
+        },
+      );
 }
 
 class _SubjectCard extends StatelessWidget {
@@ -259,7 +304,7 @@ class _SubjectCard extends StatelessWidget {
                 Expanded(
                   child: Wrap(
                     spacing: 8,
-                    runSpacing: 8,
+                    runSpacing: CampusSpace.md,
                     children: [
                       _field(
                         key: ValueKey('subject-code-${s.uid}'),
@@ -300,7 +345,7 @@ class _SubjectCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: CampusSpace.md),
             for (final b in blocks)
               _BlockRow(key: ValueKey('block-${b.uid}'), c: c, b: b),
             TextButton.icon(
@@ -331,10 +376,10 @@ class _BlockRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.only(bottom: CampusSpace.md),
       child: Wrap(
         spacing: 8,
-        runSpacing: 8,
+        runSpacing: CampusSpace.md,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           if (showSubject) ...[
@@ -353,14 +398,13 @@ class _BlockRow extends StatelessWidget {
               onChanged: (v) => c.edit(() => b.groupCode = v),
             ),
           ],
-          SizedBox(
-            width: 140,
+          _ReviewField(
+            label: 'Día',
+            width: 160,
             child: DropdownButtonFormField<int>(
               key: ValueKey('block-day-${b.uid}'),
               initialValue: b.weekday >= 1 && b.weekday <= 7 ? b.weekday : null,
               isExpanded: true,
-              decoration:
-                  const InputDecoration(labelText: 'Día', isDense: true),
               items: [
                 for (var d = 1; d <= 7; d++)
                   DropdownMenuItem(
@@ -377,14 +421,14 @@ class _BlockRow extends StatelessWidget {
             key: ValueKey('block-start-${b.uid}'),
             label: 'Inicio (HH:MM)',
             value: b.startText,
-            width: 120,
+            width: 142,
             onChanged: (v) => c.edit(() => b.startText = v),
           ),
           _field(
             key: ValueKey('block-end-${b.uid}'),
             label: 'Fin (HH:MM)',
             value: b.endText,
-            width: 120,
+            width: 142,
             onChanged: (v) => c.edit(() => b.endText = v),
           ),
           _field(
