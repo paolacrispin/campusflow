@@ -373,6 +373,91 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'conserva el borrador entre móvil y escritorio y envía una sola vez',
+    (tester) async {
+      const mobile = Size(390, 844);
+      const desktop = Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = mobile;
+      addTearDown(tester.view.reset);
+
+      final task = studyTask();
+      final fixture = StudyProgressFixture([task]);
+      final sessions = SessionSpy(fixture.data);
+      await mount(tester, fixture, sessions);
+      await openTask(tester, task.id);
+      await enter(tester, '12');
+
+      Future<void> setEndpoint(String label, String date, String time) async {
+        await tapVisible(tester, find.text(label));
+        await tester.pumpAndSettle();
+        final dateField = find.byKey(const ValueKey('campus-local-date'));
+        final timeField = find.byKey(const ValueKey('campus-local-time'));
+        await tester.ensureVisible(dateField);
+        await tester.enterText(dateField, date);
+        await tester.ensureVisible(timeField);
+        await tester.enterText(timeField, time);
+        await tester.pumpAndSettle();
+        await tapVisible(tester, find.text('Confirmar fecha y hora'));
+        await tester.pumpAndSettle();
+      }
+
+      await setEndpoint('Cambiar inicio', '03/12/2026', '23:55');
+      await setEndpoint('Cambiar fin', '04/12/2026', '00:20');
+
+      final minutes = find.descendant(
+        of: find.byKey(const ValueKey('study-minutes')),
+        matching: find.byType(EditableText),
+      );
+      final summary = find.text('Minutos estimados: 45');
+      final start = find.text('Inicio: 03/12/2026 · 23:55');
+      final end = find.text('Fin: 04/12/2026 · 00:20');
+
+      void expectDraft() {
+        expect(tester.widget<EditableText>(minutes).controller.text, '12');
+        expect(start, findsOneWidget);
+        expect(end, findsOneWidget);
+        expect(sessions.requests, isEmpty);
+      }
+
+      expectDraft();
+      expect(
+        tester.getTopLeft(minutes).dy,
+        greaterThan(tester.getTopLeft(summary).dy),
+      );
+
+      tester.view.physicalSize = desktop;
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(minutes).dx,
+        greaterThan(tester.getTopLeft(summary).dx),
+      );
+      expectDraft();
+
+      tester.view.physicalSize = mobile;
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(minutes).dy,
+        greaterThan(tester.getTopLeft(summary).dy),
+      );
+      expectDraft();
+
+      await tapVisible(tester, find.text('Guardar avance'));
+      await tester.pumpAndSettle();
+      expect(sessions.requests, hasLength(1));
+      final request = sessions.requests.single;
+      expect(request.minutesWorked, 12);
+      expect(request.startedAt, DateTime(2026, 12, 3, 23, 55).toUtc());
+      expect(request.endedAt, DateTime(2026, 12, 4, 0, 20).toUtc());
+      expect(await fixture.data.listSessions(task.id), hasLength(1));
+      expect(find.text('Avance registrado: 12 min.'), findsOneWidget);
+      expect(tester.widget<EditableText>(minutes).controller.text, isEmpty);
+      expect(start, findsNothing);
+      expect(end, findsNothing);
+    },
+  );
+
   testWidgets('un guardado confirmado recupera el saldo solo con otra lectura',
       (tester) async {
     final task = studyTask();

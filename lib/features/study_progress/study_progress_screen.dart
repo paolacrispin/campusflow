@@ -152,14 +152,21 @@ class StudyProgressScreen extends StatelessWidget {
                   if (form == null) ...[
                     details,
                     status,
-                  ] else if (wide)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  ] else
+                    // Keep the form under the same parent when the layout changes.
+                    Flex(
+                      direction: wide ? Axis.horizontal : Axis.vertical,
+                      crossAxisAlignment: wide
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(child: details),
-                        const SizedBox(width: CampusSpace.md),
+                        Expanded(flex: wide ? 1 : 0, child: details),
+                        SizedBox(
+                          width: wide ? CampusSpace.md : 0,
+                          height: wide ? 0 : CampusSpace.sm,
+                        ),
                         Expanded(
-                          flex: 2,
+                          flex: wide ? 2 : 0,
                           child: CampusCard(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -168,17 +175,7 @@ class StudyProgressScreen extends StatelessWidget {
                           ),
                         ),
                       ],
-                    )
-                  else ...[
-                    details,
-                    const SizedBox(height: CampusSpace.sm),
-                    CampusCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [form, status],
-                      ),
                     ),
-                  ],
                 ],
               ),
             ),
