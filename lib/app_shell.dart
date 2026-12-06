@@ -166,6 +166,8 @@ class _StarterHomeState extends State<StarterHome> {
   late final TasksController _tasks = TasksController(widget.taskRepository);
   late final SubjectsController _subjects = SubjectsController(
     widget.subjectRepository,
+    tasks: widget.taskRepository,
+    isSessionCurrent: () => widget.authRepository.currentUser?.id == widget.userId,
   );
 
   @override

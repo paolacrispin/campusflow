@@ -1,31 +1,86 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+
 import '../../domain/models/subject.dart';
 import '../../domain/repositories/subject_repository.dart';
+import '../../domain/repositories/task_repository.dart';
 
 class SubjectsController extends ChangeNotifier {
-  final SubjectRepository repository;
-  SubjectsController(this.repository);
+  SubjectsController(
+    this.repository, {
+    required this.tasks,
+    required this.isSessionCurrent,
+  });
 
-  List<Subject> subjects = [];
+  final SubjectRepository repository;
+  final TaskRepository tasks;
+  final bool Function() isSessionCurrent;
+
+  List<Subject> subjects = const [];
   bool loading = false;
+  bool loadFailed = false;
+  bool taskLoadFailed = false;
   bool busy = false;
   String? error;
-  bool loadFailed = false;
+
+  Map<String, int>? _pendingBySubject;
+  int _loadGeneration = 0;
+  bool _disposed = false;
+
+  bool get isCurrent => !_disposed && isSessionCurrent();
+  bool get loadingCounts => _pendingBySubject == null && !taskLoadFailed;
+
+  int? pendingCount(String subjectId) {
+    final counts = _pendingBySubject;
+    return counts == null ? null : counts[subjectId] ?? 0;
+  }
+
+  bool _canApply(int generation) => isCurrent && generation == _loadGeneration;
 
   Future<void> load() async {
+    if (!isCurrent) return;
+    final generation = ++_loadGeneration;
     loading = true;
-    error = null;
     loadFailed = false;
+    taskLoadFailed = false;
+    _pendingBySubject = null;
     notifyListeners();
+
     try {
-      subjects = await repository.getSubjects();
+      final loaded = await repository.getSubjects();
+      if (!_canApply(generation)) return;
+      subjects = loaded;
     } catch (_) {
-      error = 'No se pudieron cargar las materias.';
+      if (!_canApply(generation)) return;
+      subjects = const [];
       loadFailed = true;
-    } finally {
-      loading = false;
-      notifyListeners();
     }
+    loading = false;
+    notifyListeners();
+
+    if (subjects.isNotEmpty) await _loadTaskCounts(generation);
+  }
+
+  Future<void> _loadTaskCounts(int generation) async {
+    if (!_canApply(generation)) return;
+    try {
+      final items = await tasks.getTasks();
+      if (!_canApply(generation)) return;
+
+      final counts = <String, int>{};
+      for (final task in items) {
+        final id = task.subjectId;
+        if (id != null && !task.isCompleted) {
+          counts.update(id, (count) => count + 1, ifAbsent: () => 1);
+        }
+      }
+      _pendingBySubject = counts;
+    } catch (_) {
+      if (!_canApply(generation)) return;
+      taskLoadFailed = true;
+    }
+    notifyListeners();
   }
 
   Future<bool> save(Subject subject, {required bool editing}) =>
@@ -41,30 +96,38 @@ class SubjectsController extends ChangeNotifier {
       _change(() => repository.deleteSubject(subject.id));
 
   Future<bool> _change(Future<void> Function() operation) async {
-    if (busy) return false;
+    if (!isCurrent || busy || loading) return false;
     busy = true;
     error = null;
-    loadFailed = false;
     notifyListeners();
     try {
       await operation();
-      subjects = await repository.getSubjects();
+      if (!isCurrent) return false;
+      // A refresh failure is a read error. The write has already succeeded.
+      unawaited(load());
       return true;
-    } on SubjectConflict {
-      error = 'Ya existe una materia con ese código y grupo.';
-      return false;
-    } on SubjectInUse {
-      error = 'Esta materia tiene tareas o bloques de horario vinculados.';
-      return false;
-    } on SubjectAccessDenied {
-      error = 'No tienes permiso para modificar esta materia.';
-      return false;
-    } catch (_) {
-      error = 'No se pudo guardar el cambio. Intenta de nuevo.';
+    } catch (failure) {
+      if (!isCurrent) return false;
+      error = switch (failure) {
+        SubjectConflict() => 'Ya existe una materia con ese código y grupo.',
+        SubjectInUse() =>
+          'Esta materia tiene tareas o bloques de horario vinculados.',
+        SubjectAccessDenied() =>
+          'No tienes permiso para modificar esta materia.',
+        _ => 'No se pudo guardar el cambio. Intenta de nuevo.',
+      };
       return false;
     } finally {
-      busy = false;
-      notifyListeners();
+      if (isCurrent) {
+        busy = false;
+        notifyListeners();
+      }
     }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }
