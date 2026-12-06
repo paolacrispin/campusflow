@@ -12,6 +12,8 @@ import 'package:dabe_student_planner/domain/models.dart'
 import 'package:dabe_student_planner/domain/models/subject.dart';
 import 'package:dabe_student_planner/domain/repositories/manual_class_repository.dart';
 import 'package:dabe_student_planner/domain/repositories/personal_block_repository.dart';
+import 'package:dabe_student_planner/domain/repositories/subject_repository.dart';
+import 'package:dabe_student_planner/domain/repositories/task_repository.dart';
 import 'package:dabe_student_planner/domain/schedule_import.dart';
 import 'package:dabe_student_planner/features/agenda/unified_agenda_screen.dart';
 import 'package:dabe_student_planner/features/schedule/pdf_selection.dart';
@@ -21,23 +23,29 @@ import 'package:syncfusion_flutter_pdf/pdf.dart';
 
 /// Synthetic fixtures only. The combined read joins the same stores that CRUD edits.
 class AgendaFixture {
-  AgendaFixture(this.user);
+  AgendaFixture(
+    this.user, {
+    TaskRepository? tasks,
+    InMemoryStudyPreferencesRepository? preferences,
+  })  : tasks = tasks ?? InMemoryTaskRepository(user),
+        preferences = preferences ??
+            InMemoryStudyPreferencesRepository(
+              const StudyPreferences(
+                startMinute: 8 * 60,
+                endMinute: 19 * 60,
+                minSessionMinutes: 25,
+              ),
+            );
 
   final String user;
   final now = DateTime(2026, 12, 4, 8);
   final firstDate = DateTime(2026, 11, 30);
   final lastDate = DateTime(2026, 12, 31);
-  late final tasks = InMemoryTaskRepository(user);
-  late final subjects = InMemorySubjectRepository(user, tasks);
+  final TaskRepository tasks;
+  late final InMemorySubjectRepository subjects = _AgendaFixtureSubjects(this);
   final manual = InMemoryManualClassRepository();
   final personal = InMemoryPersonalBlockRepository();
-  final preferences = InMemoryStudyPreferencesRepository(
-    const StudyPreferences(
-      startMinute: 8 * 60,
-      endMinute: 19 * 60,
-      minSessionMinutes: 25,
-    ),
-  );
+  final InMemoryStudyPreferencesRepository preferences;
   late final schedule = AgendaFixtureSchedule(this);
   late final availability = AvailabilityService(
     preferences: preferences,
@@ -135,6 +143,22 @@ class AgendaFixture {
         ),
       );
     }
+  }
+}
+
+class _AgendaFixtureSubjects extends InMemorySubjectRepository {
+  _AgendaFixtureSubjects(this.fixture) : super(fixture.user, fixture.tasks);
+
+  final AgendaFixture fixture;
+
+  @override
+  Future<void> deleteSubject(String id) async {
+    final manual = await fixture.manual.getManualClasses();
+    if (manual.any((block) => block.subjectId == id) ||
+        fixture.schedule._imported.any((block) => block.$2 == id)) {
+      throw const SubjectInUse();
+    }
+    await super.deleteSubject(id);
   }
 }
 

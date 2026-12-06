@@ -174,6 +174,9 @@ class _StudyPreferencesScreenState extends State<StudyPreferencesScreen> {
               builder: (context, constraints) {
                 final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
                 final wide = constraints.maxWidth >= 760 * scale;
+                final title = scale > 1.25 && constraints.maxWidth < 400
+                    ? theme.textTheme.headlineSmall
+                    : theme.textTheme.displaySmall;
                 return SingleChildScrollView(
                   key: const ValueKey('study-preferences-scroll'),
                   padding:
@@ -190,7 +193,7 @@ class _StudyPreferencesScreenState extends State<StudyPreferencesScreen> {
                             header: true,
                             child: Text(
                               'Preferencias de estudio',
-                              style: theme.textTheme.displaySmall,
+                              style: title,
                             ),
                           ),
                           const Text(
@@ -451,37 +454,45 @@ class _PreferenceCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: CampusSpace.md,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: CampusColors.mint,
-                    borderRadius: BorderRadius.circular(CampusRadius.control),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(CampusSpace.xs),
-                    child: Icon(icon, color: CampusColors.green),
-                  ),
-                ),
-                const SizedBox(width: CampusSpace.sm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: CampusSpace.xxs,
-                    children: [
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          title,
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final enlarged =
+                    MediaQuery.textScalerOf(context).scale(16) > 20;
+                final stack = enlarged && constraints.maxWidth < 350;
+                final heading = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: CampusSpace.xxs,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
-                      Text(description),
-                    ],
-                  ),
-                ),
-              ],
+                    ),
+                    Text(description),
+                  ],
+                );
+                return Flex(
+                  direction: stack ? Axis.vertical : Axis.horizontal,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: CampusSpace.sm,
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: CampusColors.mint,
+                        borderRadius:
+                            BorderRadius.circular(CampusRadius.control),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(CampusSpace.xs),
+                        child: Icon(icon, color: CampusColors.green),
+                      ),
+                    ),
+                    if (stack) heading else Expanded(child: heading),
+                  ],
+                );
+              },
             ),
             ...children,
           ],

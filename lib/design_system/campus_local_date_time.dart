@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'campus_form_editor.dart';
 import 'campus_tokens.dart';
 
 /// Keeps a modal tied to the page that opened it, including on session change.
@@ -219,32 +220,34 @@ class _LocalDateTimeDialogState extends State<_LocalDateTimeDialog> {
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: CampusSpace.md),
-                TextFormField(
-                  key: const ValueKey('campus-local-date'),
-                  controller: _dateInput,
-                  decoration:
-                      const InputDecoration(labelText: 'Fecha (DD/MM/AAAA)'),
-                  textInputAction: widget.dateTitle == null
-                      ? TextInputAction.next
-                      : TextInputAction.done,
-                  onFieldSubmitted:
-                      widget.dateTitle == null ? null : (_) => _confirm(),
-                  validator: (value) => _parseDate(value ?? '') == null
-                      ? 'Ingresa una fecha válida.'
-                      : null,
+                CampusFormField(
+                  label: 'Fecha (DD/MM/AAAA)',
+                  child: TextFormField(
+                    key: const ValueKey('campus-local-date'),
+                    controller: _dateInput,
+                    textInputAction: widget.dateTitle == null
+                        ? TextInputAction.next
+                        : TextInputAction.done,
+                    onFieldSubmitted:
+                        widget.dateTitle == null ? null : (_) => _confirm(),
+                    validator: (value) => _parseDate(value ?? '') == null
+                        ? 'Ingresa una fecha válida.'
+                        : null,
+                  ),
                 ),
                 if (widget.dateTitle == null) ...[
                   const SizedBox(height: CampusSpace.md),
-                  TextFormField(
-                    key: const ValueKey('campus-local-time'),
-                    controller: _timeInput,
-                    decoration:
-                        const InputDecoration(labelText: 'Hora (HH:MM)'),
-                    textInputAction: TextInputAction.done,
-                    onFieldSubmitted: (_) => _confirm(),
-                    validator: (value) => _parseTime(value ?? '') == null
-                        ? 'Ingresa una hora entre 00:00 y 23:59.'
-                        : null,
+                  CampusFormField(
+                    label: 'Hora (HH:MM)',
+                    child: TextFormField(
+                      key: const ValueKey('campus-local-time'),
+                      controller: _timeInput,
+                      textInputAction: TextInputAction.done,
+                      onFieldSubmitted: (_) => _confirm(),
+                      validator: (value) => _parseTime(value ?? '') == null
+                          ? 'Ingresa una hora entre 00:00 y 23:59.'
+                          : null,
+                    ),
                   ),
                 ],
                 const SizedBox(height: CampusSpace.md),

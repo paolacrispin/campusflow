@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../design_system/campus_form_editor.dart';
 import '../../design_system/campus_local_date_time.dart';
 import '../../design_system/campus_theme.dart';
 import '../../design_system/campus_tokens.dart';
@@ -148,41 +149,43 @@ class _TaskFormDialogState extends State<TaskFormDialog> {
                   ),
                 ),
                 const SizedBox(height: CampusSpace.md),
-                TextFormField(
-                  key: const ValueKey('task-title'),
-                  controller: _title,
-                  enabled: !_saving,
-                  decoration: const InputDecoration(labelText: 'Título'),
-                  textInputAction: TextInputAction.next,
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Ingresa un título.'
-                      : null,
+                CampusFormField(
+                  label: 'Título',
+                  child: TextFormField(
+                    key: const ValueKey('task-title'),
+                    controller: _title,
+                    enabled: !_saving,
+                    textInputAction: TextInputAction.next,
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Ingresa un título.'
+                        : null,
+                  ),
                 ),
                 const SizedBox(height: CampusSpace.md),
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final fields = [
-                      TextFormField(
-                        key: const ValueKey('task-estimated'),
-                        controller: _estimated,
-                        enabled: !_saving,
-                        decoration: const InputDecoration(
-                          labelText: 'Minutos estimados',
+                      CampusFormField(
+                        label: 'Minutos estimados',
+                        child: TextFormField(
+                          key: const ValueKey('task-estimated'),
+                          controller: _estimated,
+                          enabled: !_saving,
+                          keyboardType: TextInputType.number,
+                          textInputAction: TextInputAction.next,
+                          validator: _positive,
                         ),
-                        keyboardType: TextInputType.number,
-                        textInputAction: TextInputAction.next,
-                        validator: _positive,
                       ),
-                      TextFormField(
-                        key: const ValueKey('task-remaining'),
-                        controller: _remaining,
-                        enabled: !_saving,
-                        decoration: const InputDecoration(
-                          labelText: 'Minutos restantes',
+                      CampusFormField(
+                        label: 'Minutos restantes',
+                        child: TextFormField(
+                          key: const ValueKey('task-remaining'),
+                          controller: _remaining,
+                          enabled: !_saving,
+                          keyboardType: TextInputType.number,
+                          textInputAction: TextInputAction.done,
+                          validator: _remainingValid,
                         ),
-                        keyboardType: TextInputType.number,
-                        textInputAction: TextInputAction.done,
-                        validator: _remainingValid,
                       ),
                     ];
                     final sideBySide = constraints.maxWidth >=
@@ -207,47 +210,50 @@ class _TaskFormDialogState extends State<TaskFormDialog> {
                   },
                 ),
                 const SizedBox(height: CampusSpace.md),
-                DropdownButtonFormField<int>(
-                  initialValue: _priority,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Prioridad'),
-                  items: const [
-                    DropdownMenuItem(value: 1, child: Text('1 · Baja')),
-                    DropdownMenuItem(value: 2, child: Text('2 · Media')),
-                    DropdownMenuItem(value: 3, child: Text('3 · Alta')),
-                  ],
-                  onChanged: _saving
-                      ? null
-                      : (value) => setState(() => _priority = value!),
+                CampusFormField(
+                  label: 'Prioridad',
+                  child: DropdownButtonFormField<int>(
+                    initialValue: _priority,
+                    isExpanded: true,
+                    items: const [
+                      DropdownMenuItem(value: 1, child: Text('1 · Baja')),
+                      DropdownMenuItem(value: 2, child: Text('2 · Media')),
+                      DropdownMenuItem(value: 3, child: Text('3 · Alta')),
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (value) => setState(() => _priority = value!),
+                  ),
                 ),
                 const SizedBox(height: CampusSpace.md),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  itemHeight: null,
-                  initialValue:
-                      widget.subjects.any((subject) => subject.id == _subjectId)
-                          ? _subjectId
-                          : '',
-                  decoration:
-                      const InputDecoration(labelText: 'Materia (opcional)'),
-                  items: [
-                    const DropdownMenuItem(
-                      value: '',
-                      child: Text('Sin materia'),
-                    ),
-                    for (final subject in widget.subjects)
-                      DropdownMenuItem(
-                        value: subject.id,
-                        child: Text(
-                          '${subject.courseCode} · ${subject.groupCode} · ${subject.name}',
-                        ),
+                CampusFormField(
+                  label: 'Materia (opcional)',
+                  child: DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    itemHeight: null,
+                    initialValue: widget.subjects
+                            .any((subject) => subject.id == _subjectId)
+                        ? _subjectId
+                        : '',
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text('Sin materia'),
                       ),
-                  ],
-                  onChanged: _saving
-                      ? null
-                      : (value) => setState(
-                            () => _subjectId = value == '' ? null : value,
+                      for (final subject in widget.subjects)
+                        DropdownMenuItem(
+                          value: subject.id,
+                          child: Text(
+                            '${subject.courseCode} · ${subject.groupCode} · ${subject.name}',
                           ),
+                        ),
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (value) => setState(
+                              () => _subjectId = value == '' ? null : value,
+                            ),
+                  ),
                 ),
                 const SizedBox(height: CampusSpace.md),
                 Align(

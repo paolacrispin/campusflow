@@ -14,6 +14,7 @@ import 'package:dabe_student_planner/features/navigation/campus_navigation.dart'
 import 'package:dabe_student_planner/features/schedule/import_review_page.dart';
 import 'package:dabe_student_planner/features/schedule/upsa_pdf_parser.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../tool/support/agenda_fixture.dart';
@@ -193,6 +194,11 @@ void main() {
     expect(find.text('00:00'), findsOneWidget);
     expect(find.text('24:00'), findsOneWidget);
     final lastMinute = _week('personal', 'personal-8');
+    for (final event in [manual, imported, personal, lastMinute]) {
+      final size = tester.getSize(event);
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+    }
     final interval = find.descendant(
       of: lastMinute,
       matching: find.byKey(const ValueKey('agenda-week-short-interval')),
@@ -203,7 +209,13 @@ void main() {
       closeTo(tester.getTopLeft(find.text('24:00')).dy, 0.01),
     );
 
-    await _tap(tester, imported);
+    final eventContent = find.descendant(
+      of: imported,
+      matching: find.byType(LayoutBuilder),
+    );
+    Focus.of(tester.element(eventContent)).requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(find.text('Aula A-201'), findsOneWidget);
     expect(find.text('Editar'), findsNothing);
@@ -345,7 +357,11 @@ void main() {
       findsOneWidget,
     );
     await _tap(tester, find.byKey(const ValueKey('review-pdf')));
-    final name = find.widgetWithText(TextFormField, 'Materia');
+    final name = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextFormField &&
+          widget.key.toString().contains('subject-name-'),
+    );
     await tester.enterText(name, 'Proyecto revisado');
     await tester.pumpAndSettle();
     await tester.pageBack();

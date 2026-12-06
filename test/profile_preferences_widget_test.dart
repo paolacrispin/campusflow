@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dabe_student_planner/app_shell.dart';
 import 'package:dabe_student_planner/data/in_memory_study_preferences_repository.dart';
+import 'package:dabe_student_planner/design_system/campus_components.dart';
 import 'package:dabe_student_planner/domain/auth_repository.dart';
 import 'package:dabe_student_planner/domain/models/task_item.dart';
 import 'package:dabe_student_planner/domain/recommendation_service.dart';
@@ -59,7 +60,13 @@ void main() {
     _viewport(tester, const Size(320, 720), scale: 2);
     final auth = FakeAuth(const AuthUser('cuenta-interna-a'));
     addTearDown(auth.changes.close);
-    await tester.pumpWidget(StudentPlannerApp(repository: auth));
+    await tester.pumpWidget(
+      StudentPlannerApp(
+        repository: auth,
+        studyPreferencesRepositoryFactory: (_) =>
+            InMemoryStudyPreferencesRepository(const StudyPreferences()),
+      ),
+    );
     await tester.pumpAndSettle();
     await _tap(tester, find.text('Tareas'));
     await _tap(tester, find.text('Perfil'));
@@ -67,6 +74,15 @@ void main() {
     expect(find.text('cuenta-interna-a'), findsNothing);
     await _tap(tester, find.byKey(_profilePreferences));
     expect(find.byType(StudyPreferencesScreen), findsOneWidget);
+    final heading = find.text('Horario disponible para estudiar');
+    final start = find.byKey(const ValueKey('study-start'));
+    expect(tester.getTopLeft(heading).dx, tester.getTopLeft(start).dx);
+    await _tap(tester, find.byKey(_save));
+    final saved = find.text('Preferencias guardadas.');
+    final notice =
+        find.ancestor(of: saved, matching: find.byType(CampusNotice));
+    expect(tester.getTopLeft(saved).dx - tester.getTopLeft(notice).dx, 16);
+
     await _back(tester);
     expect(find.byType(ProfileScreen), findsOneWidget);
     await _back(tester);

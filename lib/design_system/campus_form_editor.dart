@@ -66,7 +66,20 @@ class CampusFormEditor extends StatelessWidget {
                 children: [
                   Semantics(
                     header: true,
-                    child: Text(title, style: theme.textTheme.headlineMedium),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final scale =
+                            MediaQuery.textScalerOf(context).scale(16) / 16;
+                        final compact =
+                            scale > 1.25 && constraints.maxWidth < 300;
+                        return Text(
+                          title,
+                          style: compact
+                              ? theme.textTheme.headlineSmall
+                              : theme.textTheme.headlineMedium,
+                        );
+                      },
+                    ),
                   ),
                   ...fields,
                   if (saving)
