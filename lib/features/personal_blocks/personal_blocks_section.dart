@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../design_system/campus_form_editor.dart';
 import '../../design_system/campus_local_date_time.dart';
-import '../../design_system/campus_tokens.dart';
 import '../schedule/schedule_visibility.dart';
 
 import '../../domain/repositories/personal_block_repository.dart';
@@ -296,7 +296,7 @@ class _PersonalBlockFormState extends State<PersonalBlockForm> {
   Future<void> _save() async {
     if (_saving || !_isCurrent()) return;
     setState(() => _error = null);
-    if (!_form.currentState!.validate()) return;
+    if (!CampusFormEditor.validate(_form)) return;
     final start = _minute(_start.text)!;
     final end = _minute(_end.text, end: true)!;
     final from = _parseDate(_from.text)!;
@@ -331,132 +331,114 @@ class _PersonalBlockFormState extends State<PersonalBlockForm> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        insetPadding: const EdgeInsets.all(CampusSpace.sm),
-        title:
-            Text(widget.block == null ? 'Nueva actividad' : 'Editar actividad'),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
-            child: Form(
-              key: _form,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextFormField(
-                    key: const ValueKey('block-title'),
-                    controller: _title,
-                    decoration: const InputDecoration(labelText: 'Título'),
-                    validator: (v) => v == null || v.trim().isEmpty
-                        ? 'Escribe un título.'
-                        : null,
-                  ),
-                  DropdownButtonFormField<int>(
-                    key: const ValueKey('block-day'),
-                    isExpanded: true,
-                    itemHeight: null,
-                    initialValue: _weekday,
-                    decoration:
-                        const InputDecoration(labelText: 'Día de la semana'),
-                    items: [
-                      for (var day = 1; day <= 7; day++)
-                        DropdownMenuItem(
-                          value: day,
-                          child: Text(_days[day - 1]),
-                        ),
-                    ],
-                    onChanged:
-                        _saving ? null : (v) => setState(() => _weekday = v),
-                    validator: (_) =>
-                        _weekday == null ? 'Selecciona un día.' : null,
-                  ),
-                  TextFormField(
-                    key: const ValueKey('block-start'),
-                    controller: _start,
-                    keyboardType: TextInputType.datetime,
-                    decoration: const InputDecoration(
-                      labelText: 'Hora de inicio (HH:mm)',
-                      hintText: '08:00',
-                    ),
-                    validator: (v) => _minute(v ?? '') == null
-                        ? 'Usa HH:mm entre 00:00 y 23:59.'
-                        : null,
-                  ),
-                  TextFormField(
-                    key: const ValueKey('block-end'),
-                    controller: _end,
-                    keyboardType: TextInputType.datetime,
-                    decoration: const InputDecoration(
-                      labelText: 'Hora de fin (HH:mm)',
-                      hintText: '09:30',
-                    ),
-                    validator: (v) {
-                      final end = _minute(v ?? '', end: true);
-                      if (end == null) return 'Usa HH:mm entre 00:00 y 24:00.';
-                      final start = _minute(_start.text);
-                      return start != null && end <= start
-                          ? 'La hora de fin debe ser posterior al inicio.'
-                          : null;
-                    },
-                  ),
-                  _dateField(
-                    'Fecha de inicio de vigencia (AAAA-MM-DD)',
-                    _from,
-                    'block-from',
-                  ),
-                  _dateField(
-                    'Fecha de fin de vigencia (AAAA-MM-DD)',
-                    _until,
-                    'block-until',
-                  ),
-                  if (_error != null)
-                    Text(
-                      _error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                ],
-              ),
+  Widget build(BuildContext context) => CampusFormEditor(
+        title: widget.block == null ? 'Nueva actividad' : 'Editar actividad',
+        formKey: _form,
+        saving: _saving,
+        saveKey: const ValueKey('save-personal-block'),
+        onSave: _save,
+        error: _error,
+        fields: [
+          CampusFormField(
+            label: 'Título',
+            child: TextFormField(
+              key: const ValueKey('block-title'),
+              controller: _title,
+              enabled: !_saving,
+              textInputAction: TextInputAction.next,
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'Escribe un título.'
+                  : null,
             ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: _saving ? null : () => Navigator.pop(context),
-            child: const Text('Cancelar'),
+          CampusFormField(
+            label: 'Día de la semana',
+            child: DropdownButtonFormField<int>(
+              key: const ValueKey('block-day'),
+              isExpanded: true,
+              itemHeight: null,
+              initialValue: _weekday,
+              items: [
+                for (var day = 1; day <= 7; day++)
+                  DropdownMenuItem(
+                    value: day,
+                    child: Text(_days[day - 1]),
+                  ),
+              ],
+              onChanged:
+                  _saving ? null : (value) => setState(() => _weekday = value),
+              validator: (_) => _weekday == null ? 'Selecciona un día.' : null,
+            ),
           ),
-          FilledButton(
-            key: const ValueKey('save-personal-block'),
-            onPressed: _saving ? null : _save,
-            child: Text(_saving ? 'Guardando…' : 'Guardar'),
+          CampusFormField(
+            label: 'Hora de inicio',
+            child: TextFormField(
+              key: const ValueKey('block-start'),
+              controller: _start,
+              enabled: !_saving,
+              keyboardType: TextInputType.datetime,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(hintText: 'HH:mm'),
+              validator: (value) => _minute(value ?? '') == null
+                  ? 'Usa HH:mm entre 00:00 y 23:59.'
+                  : null,
+            ),
           ),
+          CampusFormField(
+            label: 'Hora de fin',
+            child: TextFormField(
+              key: const ValueKey('block-end'),
+              controller: _end,
+              enabled: !_saving,
+              keyboardType: TextInputType.datetime,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(hintText: 'HH:mm'),
+              validator: (value) {
+                final end = _minute(value ?? '', end: true);
+                if (end == null) return 'Usa HH:mm entre 00:00 y 24:00.';
+                final start = _minute(_start.text);
+                return start != null && end <= start
+                    ? 'La hora de fin debe ser posterior al inicio.'
+                    : null;
+              },
+            ),
+          ),
+          _dateField('Inicio de vigencia', _from, 'block-from'),
+          _dateField('Fin de vigencia', _until, 'block-until'),
         ],
       );
 
   Widget _dateField(String label, TextEditingController target, String key) =>
-      TextFormField(
-        key: ValueKey(key),
-        controller: target,
-        keyboardType: TextInputType.datetime,
-        decoration: InputDecoration(
-          labelText: label,
-          suffixIcon: IconButton(
-            tooltip: 'Elegir fecha',
-            onPressed: _saving ? null : () => _pickDate(target),
-            icon: const Icon(Icons.event),
+      CampusFormField(
+        label: label,
+        child: TextFormField(
+          key: ValueKey(key),
+          controller: target,
+          enabled: !_saving,
+          keyboardType: TextInputType.datetime,
+          textInputAction:
+              target == _from ? TextInputAction.next : TextInputAction.done,
+          decoration: InputDecoration(
+            hintText: 'AAAA-MM-DD',
+            suffixIcon: IconButton(
+              tooltip: target == _from
+                  ? 'Elegir fecha de inicio'
+                  : 'Elegir fecha de fin',
+              onPressed: _saving ? null : () => _pickDate(target),
+              icon: const Icon(Icons.event_outlined),
+            ),
           ),
+          validator: (value) {
+            final date = _parseDate(value ?? '');
+            if (date == null) return 'Indica una fecha válida (AAAA-MM-DD).';
+            if (target == _until) {
+              final from = _parseDate(_from.text);
+              if (from != null && date.isBefore(from)) {
+                return 'La fecha de fin debe ser igual o posterior a la de inicio.';
+              }
+            }
+            return null;
+          },
         ),
-        validator: (value) {
-          final date = _parseDate(value ?? '');
-          if (date == null) return 'Indica una fecha válida (AAAA-MM-DD).';
-          if (target == _until) {
-            final from = _parseDate(_from.text);
-            if (from != null && date.isBefore(from))
-              return 'La fecha de fin debe ser igual o posterior a la de inicio.';
-          }
-          return null;
-        },
       );
 }

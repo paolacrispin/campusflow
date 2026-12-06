@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dabe_student_planner/app_shell.dart';
 import 'package:dabe_student_planner/data/in_memory_study_preferences_repository.dart';
+import 'package:dabe_student_planner/design_system/campus_form_editor.dart';
 import 'package:dabe_student_planner/domain/auth_repository.dart';
 import 'package:dabe_student_planner/domain/availability_service.dart';
 import 'package:dabe_student_planner/domain/models.dart'
@@ -473,36 +474,131 @@ void main() {
   });
 
   testWidgets(
-    'Añadir y los formularios se pueden usar a 320 px con texto al 200 %',
+    'creación y edición separan etiquetas y permiten guardar con teclado al 200 %',
     (tester) async {
       final fixture = AgendaFixture('a');
       await fixture.seed();
       await _mount(tester, fixture, size: const Size(320, 720), scale: 2);
+      addTearDown(tester.view.resetViewInsets);
       await _nav(tester, 'Agenda');
-      await _add(tester, 'Clase universitaria');
-      final from = find.byKey(const ValueKey('class-from'));
-      await _tap(tester, from);
-      expect(find.text('Inicio de vigencia'), findsOneWidget);
-      await _fill(tester, 'campus-local-date', '04/12/2026');
-      await _tap(tester, find.text('Confirmar fecha'));
-      await tester
-          .ensureVisible(find.byKey(const ValueKey('save-manual-class')));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('save-manual-class')).hitTestable(),
-        findsOneWidget,
-      );
-      await _tap(tester, find.text('Cancelar'));
-      await _add(tester, 'Actividad personal');
-      await _fill(tester, 'block-title', 'Actividad por revisar');
-      final save = find.byKey(const ValueKey('save-personal-block'));
-      await tester.ensureVisible(save);
-      await tester.pumpAndSettle();
-      expect(save.hitTestable(), findsOneWidget);
-      await _tap(tester, find.text('Cancelar'));
-      expect(tester.takeException(), isNull);
+
+      for (final (flow, saveKey, textKey, entry) in [
+        (
+          'Clase universitaria',
+          'save-manual-class',
+          'class-room',
+          _day('manual', 'manual-3'),
+        ),
+        (
+          'Actividad personal',
+          'save-personal-block',
+          'block-title',
+          _day('personal', 'personal-5'),
+        ),
+      ]) {
+        await _add(tester, flow);
+        for (final editing in [false, true]) {
+          if (editing) {
+            await _reveal(tester, entry, 150);
+            await _tap(tester, entry);
+            await _tap(tester, find.text('Editar'));
+          }
+          final fields = find.byType(CampusFormField);
+          for (var i = 0; i < fields.evaluate().length; i++) {
+            final field = fields.at(i);
+            final label = find
+                .descendant(
+                  of: field,
+                  matching: find.byType(ExcludeSemantics),
+                )
+                .first;
+            final input = find
+                .descendant(
+                  of: field,
+                  matching: find.byWidgetPredicate(
+                    (widget) => widget is FormField || widget is OutlinedButton,
+                  ),
+                )
+                .first;
+            expect(
+              tester.getTopLeft(input).dy - tester.getBottomLeft(label).dy,
+              closeTo(8, 0.1),
+            );
+            if (i > 0) {
+              expect(
+                tester.getTopLeft(field).dy -
+                    tester.getBottomLeft(fields.at(i - 1)).dy,
+                closeTo(16, 0.1),
+              );
+            }
+          }
+          if (flow == 'Clase universitaria' && !editing) {
+            await _tap(tester, find.byKey(const ValueKey('class-from')));
+            expect(find.text('Inicio de vigencia'), findsOneWidget);
+            await _fill(tester, 'campus-local-date', '04/12/2026');
+            await _tap(tester, find.text('Confirmar fecha'));
+          }
+          await _fill(tester, textKey, 'Dato de prueba');
+          tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+          await tester.pumpAndSettle();
+          expect(tester.testTextInput.isVisible, isTrue);
+          final save = find.byKey(ValueKey(saveKey));
+          await tester.ensureVisible(save);
+          await tester.pumpAndSettle();
+          expect(save.hitTestable(), findsOneWidget);
+          expect(tester.getBottomLeft(save).dy, lessThanOrEqualTo(420));
+          expect(tester.takeException(), isNull);
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          await _tap(tester, find.text('Cancelar'));
+        }
+        tester.state<ScrollableState>(_outerScroll()).position.jumpTo(0);
+        await tester.pumpAndSettle();
+      }
     },
   );
+
+  testWidgets('Agenda móvil crea, edita y elimina una clase manual',
+      (tester) async {
+    final fixture = AgendaFixture('a');
+    await fixture.seed();
+    await _mount(tester, fixture, size: const Size(390, 844));
+    await _nav(tester, 'Agenda');
+    await _add(tester, 'Clase universitaria');
+    await _tap(tester, find.byKey(const ValueKey('class-subject')));
+    await _tap(tester, find.textContaining('Matemáticas II').last);
+    await _tap(tester, find.byKey(const ValueKey('class-day')));
+    await _tap(tester, find.text('Viernes').last);
+    await _fill(tester, 'class-start', '17:00');
+    await _fill(tester, 'class-end', '18:00');
+    await _fill(tester, 'class-room', 'A-500');
+    for (final (key, value) in [
+      ('class-from', '04/12/2026'),
+      ('class-until', '31/12/2026'),
+    ]) {
+      await _tap(tester, find.byKey(ValueKey(key)));
+      await _fill(tester, 'campus-local-date', value);
+      await _tap(tester, find.text('Confirmar fecha'));
+    }
+    final save = find.byKey(const ValueKey('save-manual-class'));
+    await _tap(tester, save);
+    final created = (await fixture.manual.getManualClasses())
+        .singleWhere((block) => block.room == 'A-500');
+    final entry = _day('manual', created.id);
+    await _reveal(tester, entry, 150);
+    await _tap(tester, entry);
+    expect(find.text('Aula A-500'), findsOneWidget);
+    await _tap(tester, find.text('Editar'));
+    await _fill(tester, 'class-room', 'A-501');
+    await _tap(tester, save);
+    await _reveal(tester, entry, 150);
+    await _tap(tester, entry);
+    expect(find.text('Aula A-501'), findsOneWidget);
+    await _tap(tester, find.text('Eliminar'));
+    await _tap(tester, find.text('Eliminar'));
+    expect((await fixture.manual.getManualClasses()), hasLength(3));
+    expect(entry, findsNothing);
+  });
 
   for (final (width, height, scale) in [
     (320.0, 720.0, 1.0),

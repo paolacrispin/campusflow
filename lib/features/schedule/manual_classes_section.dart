@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../design_system/campus_form_editor.dart';
 import '../../design_system/campus_local_date_time.dart';
 import '../../design_system/campus_tokens.dart';
 import '../../domain/models/subject.dart';
@@ -342,7 +343,7 @@ class _ManualClassFormState extends State<ManualClassForm> {
       _showDateErrors = true;
       _error = null;
     });
-    if (!_form.currentState!.validate() || _from == null || _until == null)
+    if (!CampusFormEditor.validate(_form) || _from == null || _until == null)
       return;
     if (_until!.isBefore(_from!)) {
       setState(
@@ -379,143 +380,156 @@ class _ManualClassFormState extends State<ManualClassForm> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        insetPadding: const EdgeInsets.all(CampusSpace.sm),
-        title: Text(
-          widget.block == null ? 'Nueva clase manual' : 'Editar clase manual',
-        ),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
-            child: Form(
-              key: _form,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DropdownButtonFormField<String>(
-                    key: const ValueKey('class-subject'),
-                    isExpanded: true,
-                    initialValue: widget.subjects.any((s) => s.id == _subjectId)
-                        ? _subjectId
-                        : null,
-                    decoration:
-                        const InputDecoration(labelText: 'Materia y grupo'),
-                    items: [
-                      for (final s in widget.subjects)
-                        DropdownMenuItem(
-                          value: s.id,
-                          child: Text(
-                            '${s.courseCode} · ${s.groupCode} · ${s.name}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: _saving
-                        ? null
-                        : (value) => setState(() => _subjectId = value),
-                    validator: (_) => _subjectId == null ||
-                            !widget.subjects.any((s) => s.id == _subjectId)
-                        ? 'Selecciona una materia.'
-                        : null,
+  Widget build(BuildContext context) => CampusFormEditor(
+        title:
+            widget.block == null ? 'Nueva clase manual' : 'Editar clase manual',
+        formKey: _form,
+        saving: _saving,
+        saveKey: const ValueKey('save-manual-class'),
+        onSave: _save,
+        error: _error,
+        fields: [
+          CampusFormField(
+            label: 'Materia y grupo',
+            child: DropdownButtonFormField<String>(
+              key: const ValueKey('class-subject'),
+              isExpanded: true,
+              itemHeight: null,
+              initialValue: widget.subjects.any((s) => s.id == _subjectId)
+                  ? _subjectId
+                  : null,
+              selectedItemBuilder: (_) => [
+                for (final subject in widget.subjects)
+                  Text(_subjectLabel(subject), overflow: TextOverflow.ellipsis),
+              ],
+              items: [
+                for (final subject in widget.subjects)
+                  DropdownMenuItem(
+                    value: subject.id,
+                    child: Text(_subjectLabel(subject)),
                   ),
-                  DropdownButtonFormField<int>(
-                    key: const ValueKey('class-day'),
-                    isExpanded: true,
-                    itemHeight: null,
-                    initialValue: _weekday,
-                    decoration: const InputDecoration(labelText: 'Día'),
-                    items: [
-                      for (var day = 1; day <= 7; day++)
-                        DropdownMenuItem(value: day, child: Text(_days[day])),
-                    ],
-                    onChanged: _saving
-                        ? null
-                        : (value) => setState(() => _weekday = value),
-                    validator: (_) =>
-                        _weekday == null ? 'Selecciona un día.' : null,
-                  ),
-                  TextFormField(
-                    key: const ValueKey('class-start'),
-                    controller: _start,
-                    keyboardType: TextInputType.datetime,
-                    decoration: const InputDecoration(
-                      labelText: 'Inicio (HH:mm)',
-                      hintText: '08:00',
-                    ),
-                    validator: (value) => _parseTime(value ?? '') == null
-                        ? 'Usa HH:mm entre 00:00 y 23:59.'
-                        : null,
-                  ),
-                  TextFormField(
-                    key: const ValueKey('class-end'),
-                    controller: _end,
-                    keyboardType: TextInputType.datetime,
-                    decoration: const InputDecoration(
-                      labelText: 'Fin (HH:mm)',
-                      hintText: '09:30',
-                    ),
-                    validator: (value) {
-                      final minute = _parseTime(value ?? '', end: true);
-                      if (minute == null)
-                        return 'Usa HH:mm entre 00:00 y 24:00.';
-                      final start = _parseTime(_start.text);
-                      if (start != null && minute <= start)
-                        return 'El fin debe ser posterior al inicio.';
-                      return null;
-                    },
-                  ),
-                  TextFormField(
-                    key: const ValueKey('class-room'),
-                    controller: _room,
-                    decoration:
-                        const InputDecoration(labelText: 'Aula (opcional)'),
-                  ),
-                  TextButton.icon(
-                    key: const ValueKey('class-from'),
-                    onPressed: _saving ? null : () => _pickDate(end: false),
-                    icon: const Icon(Icons.event),
-                    label: Text(
-                      _from == null
-                          ? 'Elegir inicio de vigencia'
-                          : 'Inicio: ${_date(_from!)}',
-                    ),
-                  ),
-                  if (_showDateErrors && _from == null)
-                    const Text('Selecciona la fecha de inicio.'),
-                  TextButton.icon(
-                    key: const ValueKey('class-until'),
-                    onPressed: _saving ? null : () => _pickDate(end: true),
-                    icon: const Icon(Icons.event),
-                    label: Text(
-                      _until == null
-                          ? 'Elegir fin de vigencia'
-                          : 'Fin: ${_date(_until!)}',
-                    ),
-                  ),
-                  if (_showDateErrors && _until == null)
-                    const Text('Selecciona la fecha de fin.'),
-                  if (_error != null)
-                    Text(
-                      _error!,
-                      style:
-                          TextStyle(color: Theme.of(context).colorScheme.error),
-                    ),
-                ],
-              ),
+              ],
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() => _subjectId = value),
+              validator: (_) => _subjectId == null ||
+                      !widget.subjects.any((s) => s.id == _subjectId)
+                  ? 'Selecciona una materia.'
+                  : null,
             ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: _saving ? null : () => Navigator.pop(context),
-            child: const Text('Cancelar'),
+          CampusFormField(
+            label: 'Día de la semana',
+            child: DropdownButtonFormField<int>(
+              key: const ValueKey('class-day'),
+              isExpanded: true,
+              itemHeight: null,
+              initialValue: _weekday,
+              items: [
+                for (var day = 1; day <= 7; day++)
+                  DropdownMenuItem(value: day, child: Text(_days[day])),
+              ],
+              onChanged:
+                  _saving ? null : (value) => setState(() => _weekday = value),
+              validator: (_) => _weekday == null ? 'Selecciona un día.' : null,
+            ),
           ),
-          FilledButton(
-            key: const ValueKey('save-manual-class'),
-            onPressed: _saving ? null : _save,
-            child: Text(_saving ? 'Guardando…' : 'Guardar'),
+          CampusFormField(
+            label: 'Hora de inicio',
+            child: TextFormField(
+              key: const ValueKey('class-start'),
+              controller: _start,
+              enabled: !_saving,
+              keyboardType: TextInputType.datetime,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(hintText: 'HH:mm'),
+              validator: (value) => _parseTime(value ?? '') == null
+                  ? 'Usa HH:mm entre 00:00 y 23:59.'
+                  : null,
+            ),
+          ),
+          CampusFormField(
+            label: 'Hora de fin',
+            child: TextFormField(
+              key: const ValueKey('class-end'),
+              controller: _end,
+              enabled: !_saving,
+              keyboardType: TextInputType.datetime,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(hintText: 'HH:mm'),
+              validator: (value) {
+                final minute = _parseTime(value ?? '', end: true);
+                if (minute == null) return 'Usa HH:mm entre 00:00 y 24:00.';
+                final start = _parseTime(_start.text);
+                if (start != null && minute <= start) {
+                  return 'El fin debe ser posterior al inicio.';
+                }
+                return null;
+              },
+            ),
+          ),
+          CampusFormField(
+            label: 'Aula (opcional)',
+            child: TextFormField(
+              key: const ValueKey('class-room'),
+              controller: _room,
+              enabled: !_saving,
+              textInputAction: TextInputAction.done,
+            ),
+          ),
+          _dateField(
+            label: 'Fecha de inicio de vigencia',
+            date: _from,
+            end: false,
+          ),
+          _dateField(
+            label: 'Fecha de fin de vigencia',
+            date: _until,
+            end: true,
           ),
         ],
+      );
+
+  String _subjectLabel(Subject subject) =>
+      '${subject.courseCode} · ${subject.groupCode} · ${subject.name}';
+
+  Widget _dateField({
+    required String label,
+    required DateTime? date,
+    required bool end,
+  }) =>
+      CampusFormField(
+        label: label,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: CampusSpace.xs,
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                key: ValueKey(end ? 'class-until' : 'class-from'),
+                onPressed: _saving ? null : () => _pickDate(end: end),
+                icon: const Icon(Icons.event_outlined),
+                label: Text(
+                  date == null
+                      ? (end ? 'Elegir fin' : 'Elegir inicio')
+                      : '${end ? 'Fin' : 'Inicio'}: ${_date(date)}',
+                ),
+              ),
+            ),
+            if (_showDateErrors && date == null)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  end
+                      ? 'Selecciona la fecha de fin.'
+                      : 'Selecciona la fecha de inicio.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                ),
+              ),
+          ],
+        ),
       );
 }
