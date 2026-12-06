@@ -17,6 +17,7 @@ import 'domain/repositories/study_preferences_repository.dart';
 import 'features/agenda/unified_agenda_screen.dart';
 import 'features/auth/auth_gate.dart';
 import 'features/navigation/campus_navigation.dart';
+import 'features/profile/profile_screen.dart';
 import 'features/schedule/schedule_visibility.dart';
 import 'features/study_progress/study_progress_controller.dart';
 import 'features/study_progress/study_progress_screen.dart';
@@ -159,6 +160,8 @@ class _StarterHomeState extends State<StarterHome> {
   bool _scheduleOpened = false;
   bool _unifiedAgendaOpened = false;
   int _preferencesRevision = 0;
+  final _settingsRoutes = <Route<void>>[];
+  bool _preferencesOpen = false;
   RecommendationDecisionsController? _decisions;
   RecommendationFeedbackController? _feedback;
   StudyProgressController? _study;
@@ -204,6 +207,17 @@ class _StarterHomeState extends State<StarterHome> {
 
   @override
   void dispose() {
+    final routes = _settingsRoutes.reversed.toList();
+    if (routes.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final route in routes) {
+          final navigator = route.navigator;
+          if (navigator != null && navigator.mounted && route.isActive) {
+            navigator.removeRoute(route);
+          }
+        }
+      });
+    }
     _study?.dispose();
     _decisions?.dispose();
     _feedback?.dispose();
@@ -212,14 +226,34 @@ class _StarterHomeState extends State<StarterHome> {
     super.dispose();
   }
 
-  Future<void> _configurePreferences() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => StudyPreferencesScreen(
-          repository: widget.studyPreferencesRepository,
-          authRepository: widget.authRepository,
-          userId: widget.userId,
-        ),
+  bool _isSessionCurrent() =>
+      mounted && widget.authRepository.currentUser?.id == widget.userId;
+
+  Future<void> _openSettings(WidgetBuilder builder) async {
+    if (!_isSessionCurrent()) return;
+    final route = MaterialPageRoute<void>(builder: builder);
+    _settingsRoutes.add(route);
+    try {
+      await Navigator.of(context).push(route);
+    } finally {
+      _settingsRoutes.remove(route);
+    }
+  }
+
+  Future<void> _openProfile() async {
+    if (_settingsRoutes.isNotEmpty) return;
+    await _openSettings(
+      (context) => ProfileScreen(
+        onPreferences: _openPreferences,
+        onSignOut: widget.onSignOut == null
+            ? null
+            : () {
+                if (!_isSessionCurrent()) return;
+                final onSignOut = widget.onSignOut;
+                if (onSignOut == null) return;
+                Navigator.of(context).pop();
+                onSignOut();
+              },
       ),
     );
   }
@@ -295,9 +329,21 @@ class _StarterHomeState extends State<StarterHome> {
   }
 
   Future<void> _openPreferences() async {
-    await _configurePreferences();
-    if (mounted && widget.authRepository.currentUser?.id == widget.userId) {
-      setState(() => _preferencesRevision++);
+    if (_preferencesOpen || !_isSessionCurrent()) return;
+    _preferencesOpen = true;
+    try {
+      await _openSettings(
+        (_) => StudyPreferencesScreen(
+          repository: widget.studyPreferencesRepository,
+          authRepository: widget.authRepository,
+          userId: widget.userId,
+          onSaved: () {
+            if (_isSessionCurrent()) setState(() => _preferencesRevision++);
+          },
+        ),
+      );
+    } finally {
+      _preferencesOpen = false;
     }
   }
 
@@ -323,10 +369,7 @@ class _StarterHomeState extends State<StarterHome> {
         if (!didPop) _goBack();
       },
       child: Scaffold(
-        appBar: CampusHeader(
-          onPreferences: _openPreferences,
-          onSignOut: widget.onSignOut,
-        ),
+        appBar: CampusHeader(onOpenProfile: _openProfile),
         body: SafeArea(
           top: false,
           bottom: useRail,
@@ -461,7 +504,7 @@ class _StarterHomeState extends State<StarterHome> {
     if (service == null) {
       return Center(
         child: TextButton.icon(
-          onPressed: _configurePreferences,
+          onPressed: _openPreferences,
           icon: const Icon(Icons.tune),
           label: const Text('Configurar preferencias de estudio'),
         ),
@@ -480,7 +523,7 @@ class _StarterHomeState extends State<StarterHome> {
       onOpenTasks: () => _navigate(CampusDestination.tasks),
       onOpenAgenda: () =>
           _navigate(CampusDestination.agenda, agendaView: AgendaView.day),
-      onConfigurePreferences: _configurePreferences,
+      onConfigurePreferences: _openPreferences,
     );
   }
 }

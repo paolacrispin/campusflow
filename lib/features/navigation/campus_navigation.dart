@@ -119,14 +119,9 @@ class AgendaViewPicker extends StatelessWidget {
 }
 
 class CampusHeader extends StatelessWidget implements PreferredSizeWidget {
-  const CampusHeader({
-    super.key,
-    required this.onPreferences,
-    required this.onSignOut,
-  });
+  const CampusHeader({super.key, required this.onOpenProfile});
 
-  final VoidCallback onPreferences;
-  final VoidCallback? onSignOut;
+  final VoidCallback onOpenProfile;
 
   @override
   Size get preferredSize => const Size.fromHeight(kToolbarHeight);
@@ -148,27 +143,10 @@ class CampusHeader extends StatelessWidget implements PreferredSizeWidget {
       actions: [
         Padding(
           padding: const EdgeInsets.only(right: CampusSpace.md),
-          child: MenuAnchor(
-            menuChildren: [
-              MenuItemButton(
-                leadingIcon: const Icon(Icons.tune),
-                onPressed: onPreferences,
-                child: const Text('Preferencias de estudio'),
-              ),
-              MenuItemButton(
-                leadingIcon: const Icon(Icons.logout),
-                onPressed: onSignOut,
-                child: Text(
-                  onSignOut == null ? 'Cerrando sesión…' : 'Cerrar sesión',
-                ),
-              ),
-            ],
-            builder: (context, controller, _) => OutlinedButton.icon(
-              onPressed: () =>
-                  controller.isOpen ? controller.close() : controller.open(),
-              icon: const Icon(Icons.account_circle_outlined),
-              label: const Text('Perfil'),
-            ),
+          child: OutlinedButton.icon(
+            onPressed: onOpenProfile,
+            icon: const Icon(Icons.account_circle_outlined),
+            label: const Text('Perfil'),
           ),
         ),
       ],

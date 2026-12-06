@@ -13,6 +13,7 @@ class CampusFormEditor extends StatelessWidget {
     required this.saveKey,
     required this.onSave,
     this.error,
+    this.saveLabel = 'Guardar',
   });
 
   final String title;
@@ -22,6 +23,7 @@ class CampusFormEditor extends StatelessWidget {
   final Key saveKey;
   final VoidCallback onSave;
   final String? error;
+  final String saveLabel;
 
   static bool validate(GlobalKey<FormState> formKey) {
     final invalid = formKey.currentState!.validateGranularly();
@@ -90,7 +92,7 @@ class CampusFormEditor extends StatelessWidget {
                         key: saveKey,
                         style: CampusTheme.featuredButton,
                         onPressed: saving ? null : onSave,
-                        child: Text(saving ? 'Guardando…' : 'Guardar'),
+                        child: Text(saving ? 'Guardando…' : saveLabel),
                       ),
                     ],
                   ),

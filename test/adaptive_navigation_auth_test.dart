@@ -155,6 +155,9 @@ void main() {
     expect(find.text('Guardar preferencias'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
+    expect(find.text('Tu cuenta'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     expect(find.text('Borrador sintético'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
