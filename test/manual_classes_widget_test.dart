@@ -117,6 +117,13 @@ Future<void> _mount(
   await tester.pumpAndSettle();
 }
 
+Future<void> _tapField(WidgetTester tester, Finder target) async {
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
 Future<void> _chooseDate(WidgetTester tester, String key) async {
   await tester.ensureVisible(find.byKey(ValueKey(key)));
   await tester.tap(find.byKey(ValueKey(key)));
@@ -185,29 +192,24 @@ void main() {
     await _mount(tester, repo, _Subjects());
     await tester.tap(find.byKey(const ValueKey('new-manual-class')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('save-manual-class')));
-    await tester.pumpAndSettle();
+    await _tapField(tester, find.byKey(const ValueKey('save-manual-class')));
     expect(find.text('Selecciona una materia.'), findsOneWidget);
     expect(find.text('Selecciona la fecha de inicio.'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('class-subject')));
-    await tester.pumpAndSettle();
+    await _tapField(tester, find.byKey(const ValueKey('class-subject')));
     await tester.tap(find.text('MAT101 · A · Matemática').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('class-day')));
-    await tester.pumpAndSettle();
+    await _tapField(tester, find.byKey(const ValueKey('class-day')));
     await tester.tap(find.text('Lunes').last);
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('class-start')), '10:00');
     await tester.enterText(find.byKey(const ValueKey('class-end')), '09:00');
-    await tester.tap(find.byKey(const ValueKey('save-manual-class')));
-    await tester.pumpAndSettle();
+    await _tapField(tester, find.byKey(const ValueKey('save-manual-class')));
     expect(find.text('El fin debe ser posterior al inicio.'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('class-end')), '11:00');
     await tester.enterText(find.byKey(const ValueKey('class-room')), ' B-2 ');
     await _chooseDate(tester, 'class-from');
     await _chooseDate(tester, 'class-until');
-    await tester.tap(find.byKey(const ValueKey('save-manual-class')));
-    await tester.pumpAndSettle();
+    await _tapField(tester, find.byKey(const ValueKey('save-manual-class')));
     expect(repo.classes, hasLength(1));
     expect(repo.classes.single.room, 'B-2');
     expect(repo.classes.single.startMinute, 600);
@@ -222,8 +224,7 @@ void main() {
     await tester.tap(find.text('Editar clase'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('class-room')), 'C-3');
-    await tester.tap(find.byKey(const ValueKey('save-manual-class')));
-    await tester.pumpAndSettle();
+    await _tapField(tester, find.byKey(const ValueKey('save-manual-class')));
     expect(repo.classes.single.room, 'C-3');
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
@@ -251,16 +252,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Editar clase'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('save-manual-class')));
-    await tester.pumpAndSettle();
+    await _tapField(tester, find.byKey(const ValueKey('save-manual-class')));
     expect(
       find.text('No se pudo completar la operación. Inténtalo de nuevo.'),
       findsOneWidget,
     );
     expect(find.text('private write detail'), findsNothing);
     expect(repo.classes.single.room, 'A-1');
-    await tester.tap(find.text('Cancelar'));
-    await tester.pumpAndSettle();
+    await _tapField(tester, find.text('Cancelar'));
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Eliminar clase'));

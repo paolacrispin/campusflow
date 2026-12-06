@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../data/supabase_schedule_repository.dart';
+import '../../design_system/campus_local_date_time.dart';
 import '../../domain/schedule_import.dart';
 import '../../domain/repositories/manual_class_repository.dart';
 import '../../domain/repositories/personal_block_repository.dart';
@@ -42,6 +43,9 @@ class ScheduleScreen extends StatefulWidget {
     this.manualClassRepository,
     this.personalBlockRepository,
     this.subjectRepository,
+    this.importOnly = false,
+    this.onScheduleChanged,
+    this.isSessionCurrent,
   });
 
   final PickPdf pickPdf;
@@ -51,6 +55,9 @@ class ScheduleScreen extends StatefulWidget {
   final ManualClassRepository? manualClassRepository;
   final PersonalBlockRepository? personalBlockRepository;
   final SubjectRepository? subjectRepository;
+  final bool importOnly;
+  final VoidCallback? onScheduleChanged;
+  final bool Function()? isSessionCurrent;
 
   @override
   State<ScheduleScreen> createState() => _ScheduleScreenState();
@@ -68,6 +75,36 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   List<dynamic> savedBlocks = [];
   bool _visible = false;
   int _loadGeneration = 0;
+  ImportReviewController? _reviewDraft;
+  MaterialPageRoute<void>? _reviewRoute;
+  final _datePicker = CampusDialogHost();
+  bool _isCurrent() => mounted && widget.isSessionCurrent?.call() != false;
+
+  @override
+  void dispose() {
+    _datePicker.dispose();
+    _reviewDraft?.dispose();
+    final route = _reviewRoute;
+    if (route != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final navigator = route.navigator;
+        if (navigator != null && navigator.mounted && route.isActive) {
+          navigator.removeRoute(route);
+        }
+      });
+    }
+    super.dispose();
+  }
+
+  void _discardDraft() {
+    _reviewDraft?.dispose();
+    _reviewDraft = null;
+    setState(() {
+      draft = null;
+      status = ImportStatus.empty;
+      message = null;
+    });
+  }
 
   @override
   void initState() {
@@ -81,7 +118,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     super.didChangeDependencies();
     final wasVisible = _visible;
     _visible = ScheduleVisibility.isVisibleOf(context);
-    if (_visible && !wasVisible) loadSchedule();
+    if (_visible && !wasVisible && !widget.importOnly) loadSchedule();
   }
 
   Future<void> loadSchedule() async {
@@ -94,11 +131,11 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
               ? await (repository as SupabaseScheduleRepository)
                   .getScheduleBlocks()
               : <dynamic>[];
-      if (mounted && generation == _loadGeneration) {
+      if (_isCurrent() && generation == _loadGeneration) {
         setState(() => savedBlocks = blocks);
       }
     } catch (_) {
-      if (mounted && _visible && generation == _loadGeneration) {
+      if (_isCurrent() && _visible && generation == _loadGeneration) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('No se pudo cargar el horario. Intenta de nuevo.'),
@@ -109,12 +146,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   }
 
   Future<void> selectPdf() async {
-    if (busy || saving) return;
+    if (busy || saving || !_isCurrent()) return;
     setState(() => busy = true);
     try {
       final selection = await widget.pickPdf();
-      if (!mounted || selection == null)
+      if (!_isCurrent() || selection == null)
         return; // Conserva el borrador al cancelar.
+      _reviewDraft?.dispose();
+      _reviewDraft = null;
       setState(() {
         draft = null;
         message = null;
@@ -142,14 +181,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       try {
         bytes = await selection.readBytes();
       } catch (_) {
-        if (mounted)
+        if (_isCurrent())
           setState(() {
             status = ImportStatus.unexpectedError;
             message = 'No se pudo leer el archivo. Reintenta o elige otro PDF.';
           });
         return;
       }
-      if (!mounted) return;
+      if (!_isCurrent()) return;
       if (bytes.isEmpty ||
           bytes.length > maxPdfBytes ||
           bytes.length < 5 ||
@@ -168,10 +207,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       }
       // Da al navegador un frame para mostrar la lectura antes del parser síncrono.
       await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) return;
+      if (!_isCurrent()) return;
       try {
         final parsed = await widget.parsePdf(bytes);
-        if (mounted)
+        if (_isCurrent())
           setState(() {
             draft = parsed;
             status = ImportStatus.success;
@@ -180,13 +219,13 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 : null;
           });
       } on UpsaPdfFormatException {
-        if (mounted)
+        if (_isCurrent())
           setState(() {
             status = ImportStatus.formatError;
             message = 'El PDF está dañado o tiene un formato incompatible.';
           });
       } catch (_) {
-        if (mounted)
+        if (_isCurrent())
           setState(() {
             status = ImportStatus.unexpectedError;
             message =
@@ -194,60 +233,63 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           });
       }
     } catch (_) {
-      if (mounted)
+      if (_isCurrent())
         setState(() {
           status = ImportStatus.unexpectedError;
           message = 'No se pudo abrir el selector. Reintenta.';
         });
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (_isCurrent()) setState(() => busy = false);
     }
   }
 
   void openReview() {
-    if (draft == null || busy || saving) return;
-    final controller = ImportReviewController.fromParserResult(draft!);
-    Navigator.of(context)
-        .push(
-          MaterialPageRoute<void>(
-            builder: (reviewContext) => ImportReviewPage(
-              controller: controller,
-              onCancel: () {
-                Navigator.of(reviewContext).pop();
-                if (mounted)
-                  setState(() {
-                    draft = null;
-                    status = ImportStatus.empty;
-                  });
-              },
-              onConfirm: (result) => confirmReviewed(result, reviewContext),
-            ),
-          ),
-        )
-        .then((_) => controller.dispose());
+    final extracted = draft;
+    if (extracted == null ||
+        busy ||
+        saving ||
+        !_isCurrent() ||
+        _reviewRoute != null) {
+      return;
+    }
+    final controller =
+        _reviewDraft ??= ImportReviewController.fromParserResult(extracted);
+    final route = MaterialPageRoute<void>(
+      builder: (reviewContext) => ImportReviewPage(
+        controller: controller,
+        isSessionCurrent: _isCurrent,
+        onCancel: () {
+          Navigator.of(reviewContext).pop();
+          if (_isCurrent()) _discardDraft();
+        },
+        onConfirm: (result) => confirmReviewed(result, reviewContext),
+      ),
+    );
+    _reviewRoute = route;
+    Navigator.of(context).push(route).whenComplete(() => _reviewRoute = null);
   }
 
   Future<void> confirmReviewed(
     ImportReviewResult result,
     BuildContext reviewContext,
   ) async {
-    if (saving) return;
-    final from = await showDatePicker(
-      context: reviewContext,
-      helpText: 'Inicio de vigencia del semestre',
+    if (saving || !_isCurrent()) return;
+    final from = await _datePicker.pickLocalDate(
+      reviewContext,
+      title: 'Inicio de vigencia del semestre',
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
-      initialDate: DateTime.now(),
+      initial: DateTime.now(),
     );
-    if (from == null || !reviewContext.mounted) return;
-    final until = await showDatePicker(
-      context: reviewContext,
-      helpText: 'Fin de vigencia del semestre',
+    if (from == null || !reviewContext.mounted || !_isCurrent()) return;
+    final until = await _datePicker.pickLocalDate(
+      reviewContext,
+      title: 'Fin de vigencia del semestre',
       firstDate: from,
       lastDate: DateTime(2100),
-      initialDate: from,
+      initial: from,
     );
-    if (until == null || !reviewContext.mounted) return;
+    if (until == null || !reviewContext.mounted || !_isCurrent()) return;
     setState(() => saving = true);
     try {
       await ConfirmImportUseCase(repository)(
@@ -255,26 +297,26 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         validFrom: from,
         validUntil: until,
       );
-      if (!mounted || !reviewContext.mounted) return;
-      Navigator.of(reviewContext).pop();
-      setState(() {
-        draft = null;
-        status = ImportStatus.empty;
-      });
-      await loadSchedule();
-      if (mounted)
+      if (!_isCurrent()) return;
+      if (reviewContext.mounted && _reviewRoute?.isCurrent == true) {
+        Navigator.of(reviewContext).pop();
+      }
+      _discardDraft();
+      widget.onScheduleChanged?.call();
+      if (!widget.importOnly) await loadSchedule();
+      if (_isCurrent())
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Horario importado correctamente.')),
         );
     } catch (_) {
-      if (reviewContext.mounted)
-        ScaffoldMessenger.of(reviewContext).showSnackBar(
+      if (_isCurrent())
+        ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('No se pudo guardar el horario. Intenta de nuevo.'),
           ),
         );
     } finally {
-      if (mounted) setState(() => saving = false);
+      if (_isCurrent()) setState(() => saving = false);
     }
   }
 
@@ -289,7 +331,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              'Mi Horario Universitario',
+              widget.importOnly
+                  ? 'Importar horario UPSA'
+                  : 'Mi Horario Universitario',
               style: Theme.of(context).textTheme.titleLarge,
             ),
             FilledButton.tonalIcon(
@@ -335,12 +379,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           ),
           TextButton(
             key: const ValueKey('cancel-import'),
-            onPressed: busy || saving
-                ? null
-                : () => setState(() {
-                      draft = null;
-                      status = ImportStatus.empty;
-                    }),
+            onPressed: busy || saving ? null : _discardDraft,
             child: const Text('Cancelar importación'),
           ),
         ],
@@ -350,32 +389,35 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             onPressed: busy ? null : selectPdf,
             child: const Text('Reintentar o elegir otro archivo'),
           ),
-        const SizedBox(height: 24),
-        if (widget.manualClassRepository != null &&
-            widget.subjectRepository != null) ...[
-          ManualClassesSection(
-            repository: widget.manualClassRepository!,
-            subjectRepository: widget.subjectRepository!,
+        if (!widget.importOnly) ...[
+          const SizedBox(height: 24),
+          if (widget.manualClassRepository != null &&
+              widget.subjectRepository != null) ...[
+            ManualClassesSection(
+              repository: widget.manualClassRepository!,
+              subjectRepository: widget.subjectRepository!,
+            ),
+            const SizedBox(height: 24),
+          ],
+          if (widget.personalBlockRepository != null) ...[
+            PersonalBlocksSection(repository: widget.personalBlockRepository!),
+            const SizedBox(height: 24),
+          ],
+          Text(
+            'Horario importado',
+            style: Theme.of(context).textTheme.titleMedium,
           ),
-          const SizedBox(height: 24),
+          if (savedBlocks
+              .where(
+                (raw) =>
+                    raw is Map<String, dynamic> && raw['source'] != 'manual',
+              )
+              .isEmpty)
+            const Text('Aún no has importado tu horario.'),
+          for (final raw in savedBlocks)
+            if (raw is Map<String, dynamic> && raw['source'] != 'manual')
+              _SavedBlockCard(raw),
         ],
-        if (widget.personalBlockRepository != null) ...[
-          PersonalBlocksSection(repository: widget.personalBlockRepository!),
-          const SizedBox(height: 24),
-        ],
-        Text(
-          'Horario importado',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        if (savedBlocks
-            .where(
-              (raw) => raw is Map<String, dynamic> && raw['source'] != 'manual',
-            )
-            .isEmpty)
-          const Text('Aún no has importado tu horario.'),
-        for (final raw in savedBlocks)
-          if (raw is Map<String, dynamic> && raw['source'] != 'manual')
-            _SavedBlockCard(raw),
       ],
     );
   }

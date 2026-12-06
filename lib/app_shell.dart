@@ -14,6 +14,7 @@ import 'domain/repositories/recommendation_interaction_repositories.dart';
 import 'domain/repositories/task_repository.dart';
 import 'domain/repositories/subject_repository.dart';
 import 'domain/repositories/study_preferences_repository.dart';
+import 'features/agenda/unified_agenda_screen.dart';
 import 'features/auth/auth_gate.dart';
 import 'features/navigation/campus_navigation.dart';
 import 'features/schedule/schedule_visibility.dart';
@@ -35,8 +36,9 @@ class StudentPlannerApp extends StatelessWidget {
       subjectRepositoryFactory;
   final StudyPreferencesRepository Function(String userId)?
       studyPreferencesRepositoryFactory;
-  final WidgetBuilder scheduleBuilder;
+  final WidgetBuilder? scheduleBuilder;
   final WidgetBuilder? agendaBuilder;
+  final AgendaSources? agendaSources;
   final RecommendationService Function(
     String userId,
     TaskRepository tasks,
@@ -52,8 +54,9 @@ class StudentPlannerApp extends StatelessWidget {
   const StudentPlannerApp({
     super.key,
     required this.repository,
-    required this.scheduleBuilder,
+    this.scheduleBuilder,
     this.agendaBuilder,
+    this.agendaSources,
     this.recommendationServiceFactory,
     this.recommendationDecisionRepositoryFactory,
     this.studySessionRepositoryFactory,
@@ -85,6 +88,7 @@ class StudentPlannerApp extends StatelessWidget {
             authRepository: repository,
             scheduleBuilder: scheduleBuilder,
             agendaBuilder: agendaBuilder,
+            agendaSources: agendaSources,
             recommendationService: recommendationServiceFactory?.call(
               userId,
               tasks,
@@ -115,8 +119,9 @@ class StarterHome extends StatefulWidget {
   final TaskRepository taskRepository;
   final SubjectRepository subjectRepository;
   final StudyPreferencesRepository studyPreferencesRepository;
-  final WidgetBuilder scheduleBuilder;
+  final WidgetBuilder? scheduleBuilder;
   final WidgetBuilder? agendaBuilder;
+  final AgendaSources? agendaSources;
   final RecommendationService? recommendationService;
   final RecommendationFeedbackRepository Function(String userId)?
       recommendationFeedbackRepositoryFactory;
@@ -133,8 +138,9 @@ class StarterHome extends StatefulWidget {
     required this.taskRepository,
     required this.subjectRepository,
     required this.studyPreferencesRepository,
-    required this.scheduleBuilder,
+    this.scheduleBuilder,
     this.agendaBuilder,
+    this.agendaSources,
     this.recommendationService,
     this.recommendationDecisionRepositoryFactory,
     this.studySessionRepositoryFactory,
@@ -151,6 +157,7 @@ class _StarterHomeState extends State<StarterHome> {
   var _agendaView = AgendaView.day;
   final _history = <(CampusDestination, AgendaView)>[];
   bool _scheduleOpened = false;
+  bool _unifiedAgendaOpened = false;
   int _preferencesRevision = 0;
   RecommendationDecisionsController? _decisions;
   RecommendationFeedbackController? _feedback;
@@ -257,8 +264,12 @@ class _StarterHomeState extends State<StarterHome> {
     setState(() {
       _destination = destination;
       _agendaView = view;
-      if (destination == CampusDestination.agenda && view == AgendaView.week) {
-        _scheduleOpened = true;
+      if (destination == CampusDestination.agenda) {
+        if (widget.agendaSources != null) {
+          _unifiedAgendaOpened = true;
+        } else if (view == AgendaView.week) {
+          _scheduleOpened = true;
+        }
       }
       _showStudy = false;
     });
@@ -299,7 +310,10 @@ class _StarterHomeState extends State<StarterHome> {
       useRail: useRail,
     );
     final showAgenda = !_showStudy && _destination == CampusDestination.agenda;
-    final showWeekly = showAgenda && _agendaView == AgendaView.week;
+    final agendaSources = widget.agendaSources;
+    final showUnified = showAgenda && agendaSources != null;
+    final showWeekly =
+        showAgenda && agendaSources == null && _agendaView == AgendaView.week;
 
     return PopScope<void>(
       canPop: !_showStudy && _history.isEmpty,
@@ -333,7 +347,7 @@ class _StarterHomeState extends State<StarterHome> {
                               : 'Ver avance registrado',
                         ),
                       ),
-                    if (showAgenda)
+                    if (showAgenda && agendaSources == null)
                       SizedBox(
                         width: double.infinity,
                         child: AgendaViewPicker(
@@ -350,7 +364,7 @@ class _StarterHomeState extends State<StarterHome> {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          if (!showWeekly)
+                          if (!showWeekly && !showUnified)
                             KeyedSubtree(
                               key: const ValueKey('selected-campus-page'),
                               child: _showStudy && study != null
@@ -361,7 +375,34 @@ class _StarterHomeState extends State<StarterHome> {
                                     )
                                   : _page(context, study),
                             ),
-                          if (_scheduleOpened)
+                          if (_unifiedAgendaOpened && agendaSources != null)
+                            Offstage(
+                              key: const ValueKey('unified-agenda-page'),
+                              offstage: !showUnified,
+                              child: TickerMode(
+                                enabled: showUnified,
+                                child: ExcludeFocus(
+                                  excluding: !showUnified,
+                                  child: UnifiedAgendaScreen(
+                                    sources: agendaSources,
+                                    subjects: widget.subjectRepository,
+                                    view: _agendaView,
+                                    onViewChanged: (view) => _navigate(
+                                      CampusDestination.agenda,
+                                      agendaView: view,
+                                    ),
+                                    onPreferences: _openPreferences,
+                                    preferencesRevision: _preferencesRevision,
+                                    clock: widget.clock ?? DateTime.now,
+                                    visible: showUnified,
+                                    isSessionCurrent: () =>
+                                        widget.authRepository.currentUser?.id ==
+                                        widget.userId,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (_scheduleOpened && widget.scheduleBuilder != null)
                             Offstage(
                               key: const ValueKey('weekly-schedule-page'),
                               offstage: !showWeekly,
@@ -372,7 +413,7 @@ class _StarterHomeState extends State<StarterHome> {
                                   child: ScheduleVisibility(
                                     visible: showWeekly,
                                     child: Builder(
-                                      builder: widget.scheduleBuilder,
+                                      builder: widget.scheduleBuilder!,
                                     ),
                                   ),
                                 ),

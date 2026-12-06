@@ -165,7 +165,7 @@ class _WeeklyAgendaScreenState extends State<WeeklyAgendaScreen> {
           if (_controller.classesFailed)
             const Text('No se pudo cargar la agenda.'),
           if (_controller.blocksFailed)
-            const Text('No se pudieron cargar los bloqueos personales.'),
+            const Text('No se pudieron cargar los actividades personales.'),
           if (_controller.classesFailed || _controller.blocksFailed)
             TextButton.icon(
               key: const ValueKey('retry-agenda'),
@@ -263,7 +263,7 @@ class _WeeklyAgendaScreenState extends State<WeeklyAgendaScreen> {
               AvailabilitySource.classes =>
                 'No se pudieron cargar las clases. Disponibilidad no calculada.',
               AvailabilitySource.personalBlocks =>
-                'No se pudieron cargar los bloqueos. Disponibilidad no calculada.',
+                'No se pudieron cargar las actividades. Disponibilidad no calculada.',
             },
           ),
         for (final item in items) item.$3,
@@ -294,7 +294,7 @@ class _WeeklyAgendaScreenState extends State<WeeklyAgendaScreen> {
         color: Theme.of(context).colorScheme.tertiaryContainer,
         child: ListTile(
           leading: const Icon(Icons.block_outlined),
-          title: Text('Bloqueo personal · ${block.title}'),
+          title: Text('Actividad personal · ${block.title}'),
           subtitle:
               Text('${_time(block.startMinute)}–${_time(block.endMinute)}'),
         ),

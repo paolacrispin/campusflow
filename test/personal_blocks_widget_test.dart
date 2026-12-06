@@ -41,6 +41,14 @@ Future<void> _show(
   await tester.pumpAndSettle();
 }
 
+Future<void> _save(WidgetTester tester) async {
+  final button = find.byKey(const ValueKey('save-personal-block'));
+  await tester.ensureVisible(button);
+  await tester.pumpAndSettle();
+  await tester.tap(button);
+  await tester.pumpAndSettle();
+}
+
 Future<void> _fill(
   WidgetTester tester, {
   String title = 'Trabajo',
@@ -50,7 +58,10 @@ Future<void> _fill(
   String until = '2026-12-01',
 }) async {
   await tester.enterText(find.byKey(const ValueKey('block-title')), title);
-  await tester.tap(find.byKey(const ValueKey('block-day')));
+  final day = find.byKey(const ValueKey('block-day'));
+  await tester.ensureVisible(day);
+  await tester.pumpAndSettle();
+  await tester.tap(day);
   await tester.pumpAndSettle();
   await tester.tap(find.text('Lunes').last);
   await tester.pumpAndSettle();
@@ -65,37 +76,35 @@ void main() {
       (tester) async {
     final repository = InMemoryPersonalBlockRepository();
     await _show(tester, repository);
-    expect(find.text('Aún no tienes bloqueos personales.'), findsOneWidget);
+    expect(find.text('Aún no tienes actividades personales.'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('new-personal-block')));
     await tester.pumpAndSettle();
     await _fill(tester);
-    await tester.tap(find.byKey(const ValueKey('save-personal-block')));
-    await tester.pumpAndSettle();
+    await _save(tester);
     expect(find.text('Trabajo'), findsOneWidget);
     expect((await repository.getPersonalBlocks()).single.title, 'Trabajo');
 
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Editar bloqueo'));
+    await tester.tap(find.text('Editar actividad'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('block-title')),
       'Deporte',
     );
-    await tester.tap(find.byKey(const ValueKey('save-personal-block')));
-    await tester.pumpAndSettle();
+    await _save(tester);
     expect((await repository.getPersonalBlocks()).single.title, 'Deporte');
 
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Eliminar bloqueo'));
+    await tester.tap(find.text('Eliminar actividad'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
     expect((await repository.getPersonalBlocks()), hasLength(1));
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Eliminar bloqueo'));
+    await tester.tap(find.text('Eliminar actividad'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Eliminar'));
     await tester.pumpAndSettle();
@@ -107,8 +116,7 @@ void main() {
     await _show(tester, repository);
     await tester.tap(find.byKey(const ValueKey('new-personal-block')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('save-personal-block')));
-    await tester.pumpAndSettle();
+    await _save(tester);
     expect(find.text('Escribe un título.'), findsOneWidget);
     expect(find.text('Selecciona un día.'), findsOneWidget);
     expect(
@@ -116,8 +124,7 @@ void main() {
       findsNWidgets(2),
     );
     await _fill(tester, end: '08:00', until: '2026-10-01');
-    await tester.tap(find.byKey(const ValueKey('save-personal-block')));
-    await tester.pumpAndSettle();
+    await _save(tester);
     expect(
       find.text('La hora de fin debe ser posterior al inicio.'),
       findsOneWidget,
@@ -157,8 +164,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('new-personal-block')));
     await tester.pumpAndSettle();
     await _fill(tester, start: '23:00', end: '24:00');
-    await tester.tap(find.byKey(const ValueKey('save-personal-block')));
-    await tester.pumpAndSettle();
+    await _save(tester);
     expect((await repository.getPersonalBlocks()).single.endMinute, 1440);
     expect(find.textContaining('23:00–24:00'), findsOneWidget);
   });
@@ -169,8 +175,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('new-personal-block')));
     await tester.pumpAndSettle();
     await _fill(tester, start: '24:00', end: '24:01');
-    await tester.tap(find.byKey(const ValueKey('save-personal-block')));
-    await tester.pumpAndSettle();
+    await _save(tester);
     expect(find.text('Usa HH:mm entre 00:00 y 23:59.'), findsOneWidget);
     expect(find.text('Usa HH:mm entre 00:00 y 24:00.'), findsOneWidget);
     expect(await repository.getPersonalBlocks(), isEmpty);
@@ -205,10 +210,10 @@ void main() {
       (tester) async {
     await _show(tester, _FailingRepository());
     expect(
-      find.text('No se pudieron cargar los bloqueos. Inténtalo de nuevo.'),
+      find.text('No se pudieron cargar las actividades. Inténtalo de nuevo.'),
       findsOneWidget,
     );
-    expect(find.text('Reintentar bloqueos'), findsOneWidget);
+    expect(find.text('Reintentar actividades'), findsOneWidget);
     expect(find.textContaining('PersonalBlockFailure'), findsNothing);
   });
 
@@ -217,8 +222,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('new-personal-block')));
     await tester.pumpAndSettle();
     await _fill(tester);
-    await tester.tap(find.byKey(const ValueKey('save-personal-block')));
-    await tester.pumpAndSettle();
+    await _save(tester);
     expect(
       find.text('No se pudo guardar el cambio. Inténtalo de nuevo.'),
       findsWidgets,
