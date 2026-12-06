@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../design_system/campus_local_date_time.dart';
+import '../../design_system/campus_tokens.dart';
+import '../schedule/schedule_visibility.dart';
+
 import '../../domain/repositories/personal_block_repository.dart';
 import 'personal_blocks_controller.dart';
 
@@ -19,8 +23,15 @@ String _time(int minute) =>
     '${(minute ~/ 60).toString().padLeft(2, '0')}:${(minute % 60).toString().padLeft(2, '0')}';
 
 class PersonalBlocksSection extends StatefulWidget {
-  const PersonalBlocksSection({super.key, required this.repository});
+  const PersonalBlocksSection({
+    super.key,
+    required this.repository,
+    this.onChanged,
+    this.isSessionCurrent,
+  });
   final PersonalBlockRepository repository;
+  final VoidCallback? onChanged;
+  final bool Function()? isSessionCurrent;
 
   @override
   State<PersonalBlocksSection> createState() => _PersonalBlocksSectionState();
@@ -29,12 +40,22 @@ class PersonalBlocksSection extends StatefulWidget {
 class _PersonalBlocksSectionState extends State<PersonalBlocksSection> {
   late final PersonalBlocksController controller =
       PersonalBlocksController(widget.repository);
+  final _dialogs = CampusDialogHost();
+  bool _visible = false;
+  bool _isCurrent() => mounted && widget.isSessionCurrent?.call() != false;
 
   @override
   void initState() {
     super.initState();
     controller.addListener(_refresh);
-    controller.load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = ScheduleVisibility.isVisibleOf(context);
+    if (visible && !_visible && _isCurrent()) controller.load();
+    _visible = visible;
   }
 
   void _refresh() {
@@ -43,6 +64,7 @@ class _PersonalBlocksSectionState extends State<PersonalBlocksSection> {
 
   @override
   void dispose() {
+    _dialogs.dispose();
     controller.removeListener(_refresh);
     controller.dispose();
     super.dispose();
@@ -52,23 +74,29 @@ class _PersonalBlocksSectionState extends State<PersonalBlocksSection> {
       .showSnackBar(SnackBar(content: Text(value)));
 
   Future<void> _edit([PersonalBlock? block]) async {
-    if (controller.busy || controller.loading) return;
-    final saved = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _PersonalBlockForm(block: block, controller: controller),
+    if (controller.busy || controller.loading || !_isCurrent()) return;
+    final saved = await _dialogs.show<bool>(
+      context,
+      (_) => PersonalBlockForm(
+        block: block,
+        controller: controller,
+        isSessionCurrent: _isCurrent,
+      ),
+      dismissible: false,
     );
-    if (saved == true && mounted) {
-      _message(block == null ? 'Bloqueo creado.' : 'Bloqueo actualizado.');
+    if (saved == true && _isCurrent()) {
+      widget.onChanged?.call();
+      _message(block == null ? 'Actividad creada.' : 'Actividad actualizada.');
     }
   }
 
   Future<void> _delete(PersonalBlock block) async {
-    if (controller.busy || controller.loading) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Eliminar bloqueo'),
+    if (controller.busy || controller.loading || !_isCurrent()) return;
+    final confirmed = await _dialogs.show<bool>(
+      context,
+      (dialogContext) => AlertDialog(
+        scrollable: true,
+        title: const Text('Eliminar actividad'),
         content: Text(
           '¿Eliminar «${block.title}»? Esta acción no se puede deshacer.',
         ),
@@ -84,9 +112,11 @@ class _PersonalBlocksSectionState extends State<PersonalBlocksSection> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !_isCurrent()) return;
     final deleted = await controller.delete(block.id);
-    if (mounted) _message(deleted ? 'Bloqueo eliminado.' : controller.error!);
+    if (!_isCurrent()) return;
+    if (deleted) widget.onChanged?.call();
+    _message(deleted ? 'Actividad eliminada.' : controller.error!);
   }
 
   @override
@@ -99,7 +129,7 @@ class _PersonalBlocksSectionState extends State<PersonalBlocksSection> {
             spacing: 12,
             children: [
               Text(
-                'Bloqueos personales',
+                'Actividades personales',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               FilledButton.icon(
@@ -108,7 +138,7 @@ class _PersonalBlocksSectionState extends State<PersonalBlocksSection> {
                     ? null
                     : () => _edit(),
                 icon: const Icon(Icons.add),
-                label: const Text('Nuevo bloqueo'),
+                label: const Text('Nueva actividad'),
               ),
             ],
           ),
@@ -125,7 +155,7 @@ class _PersonalBlocksSectionState extends State<PersonalBlocksSection> {
             if (!controller.loading)
               TextButton(
                 onPressed: controller.load,
-                child: const Text('Reintentar bloqueos'),
+                child: const Text('Reintentar actividades'),
               ),
           ],
           if (!controller.loading &&
@@ -133,7 +163,7 @@ class _PersonalBlocksSectionState extends State<PersonalBlocksSection> {
               controller.blocks.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text('Aún no tienes bloqueos personales.'),
+              child: Text('Aún no tienes actividades personales.'),
             ),
           for (final block in controller.blocks)
             Card(
@@ -149,10 +179,13 @@ class _PersonalBlocksSectionState extends State<PersonalBlocksSection> {
                   onSelected: (action) =>
                       action == 'edit' ? _edit(block) : _delete(block),
                   itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'edit', child: Text('Editar bloqueo')),
+                    PopupMenuItem(
+                      value: 'edit',
+                      child: Text('Editar actividad'),
+                    ),
                     PopupMenuItem(
                       value: 'delete',
-                      child: Text('Eliminar bloqueo'),
+                      child: Text('Eliminar actividad'),
                     ),
                   ],
                 ),
@@ -162,17 +195,25 @@ class _PersonalBlocksSectionState extends State<PersonalBlocksSection> {
       );
 }
 
-class _PersonalBlockForm extends StatefulWidget {
-  const _PersonalBlockForm({required this.block, required this.controller});
+class PersonalBlockForm extends StatefulWidget {
+  const PersonalBlockForm({
+    super.key,
+    required this.block,
+    required this.controller,
+    this.isSessionCurrent,
+  });
   final PersonalBlock? block;
   final PersonalBlocksController controller;
+  final bool Function()? isSessionCurrent;
 
   @override
-  State<_PersonalBlockForm> createState() => _PersonalBlockFormState();
+  State<PersonalBlockForm> createState() => _PersonalBlockFormState();
 }
 
-class _PersonalBlockFormState extends State<_PersonalBlockForm> {
+class _PersonalBlockFormState extends State<PersonalBlockForm> {
   final _form = GlobalKey<FormState>();
+  final _datePicker = CampusDialogHost();
+  bool _isCurrent() => mounted && widget.isSessionCurrent?.call() != false;
   late final TextEditingController _title;
   late final TextEditingController _start;
   late final TextEditingController _end;
@@ -204,6 +245,7 @@ class _PersonalBlockFormState extends State<_PersonalBlockForm> {
 
   @override
   void dispose() {
+    _datePicker.dispose();
     _title.dispose();
     _start.dispose();
     _end.dispose();
@@ -240,18 +282,19 @@ class _PersonalBlockFormState extends State<_PersonalBlockForm> {
         : enteredDate.isAfter(lastDate)
             ? lastDate
             : enteredDate;
-    final selected = await showDatePicker(
-      context: context,
+    final selected = await _datePicker.pickLocalDate(
+      context,
       firstDate: firstDate,
       lastDate: lastDate,
-      initialDate: initialDate,
-      helpText: target == _from ? 'Inicio de vigencia' : 'Fin de vigencia',
+      initial: initialDate,
+      title: target == _from ? 'Inicio de vigencia' : 'Fin de vigencia',
     );
-    if (selected != null && mounted)
+    if (selected != null && _isCurrent())
       setState(() => target.text = _date(selected));
   }
 
   Future<void> _save() async {
+    if (_saving || !_isCurrent()) return;
     setState(() => _error = null);
     if (!_form.currentState!.validate()) return;
     final start = _minute(_start.text)!;
@@ -276,7 +319,7 @@ class _PersonalBlockFormState extends State<_PersonalBlockForm> {
     setState(() => _saving = true);
     final saved =
         await widget.controller.save(value, editing: widget.block != null);
-    if (!mounted) return;
+    if (!_isCurrent()) return;
     if (saved) {
       Navigator.pop(context, true);
     } else {
@@ -289,7 +332,9 @@ class _PersonalBlockFormState extends State<_PersonalBlockForm> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: Text(widget.block == null ? 'Nuevo bloqueo' : 'Editar bloqueo'),
+        insetPadding: const EdgeInsets.all(CampusSpace.sm),
+        title:
+            Text(widget.block == null ? 'Nueva actividad' : 'Editar actividad'),
         content: SizedBox(
           width: 420,
           child: SingleChildScrollView(
@@ -309,6 +354,8 @@ class _PersonalBlockFormState extends State<_PersonalBlockForm> {
                   ),
                   DropdownButtonFormField<int>(
                     key: const ValueKey('block-day'),
+                    isExpanded: true,
+                    itemHeight: null,
                     initialValue: _weekday,
                     decoration:
                         const InputDecoration(labelText: 'Día de la semana'),

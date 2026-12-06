@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../design_system/campus_local_date_time.dart';
+
 import 'import_review_controller.dart';
 import 'import_review_models.dart';
 
@@ -16,6 +18,7 @@ class ImportReviewPage extends StatefulWidget {
     required this.controller,
     required this.onConfirm,
     this.onCancel,
+    this.isSessionCurrent,
   });
 
   final ImportReviewController controller;
@@ -23,6 +26,7 @@ class ImportReviewPage extends StatefulWidget {
 
   /// Si es null, cancelar hace `Navigator.maybePop`.
   final VoidCallback? onCancel;
+  final bool Function()? isSessionCurrent;
 
   @override
   State<ImportReviewPage> createState() => _ImportReviewPageState();
@@ -30,15 +34,25 @@ class ImportReviewPage extends StatefulWidget {
 
 class _ImportReviewPageState extends State<ImportReviewPage> {
   ImportReviewController get c => widget.controller;
+  final _dialogs = CampusDialogHost();
+  bool _isCurrent() => mounted && widget.isSessionCurrent?.call() != false;
+
+  @override
+  void dispose() {
+    _dialogs.dispose();
+    super.dispose();
+  }
 
   Future<void> _cancel() async {
     if (c.isDirty) {
-      final discard = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
+      final discard = await _dialogs.show<bool>(
+        context,
+        (ctx) => AlertDialog(
+          scrollable: true,
           title: const Text('¿Descartar cambios?'),
           content: const Text(
-              'Se perderán tus correcciones. No se guardó ningún horario.',),
+            'Se perderán tus correcciones. No se guardó ningún horario.',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -51,8 +65,9 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
           ],
         ),
       );
-      if (discard != true || !mounted) return;
+      if (discard != true || !_isCurrent()) return;
     }
+    if (!_isCurrent()) return;
     if (widget.onCancel != null) {
       widget.onCancel!();
     } else {
@@ -61,11 +76,12 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
   }
 
   Future<void> _confirm() async {
-    if (c.hasErrors) return;
+    if (c.hasErrors || !_isCurrent()) return;
     final warnings = c.validationIssues.length;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
+    final ok = await _dialogs.show<bool>(
+      context,
+      (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('¿Importar este horario?'),
         content: Text(
           'Se importarán ${c.subjects.length} materias y '
@@ -84,7 +100,7 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
         ],
       ),
     );
-    if (ok == true && mounted) widget.onConfirm(c.buildResult());
+    if (ok == true && _isCurrent()) widget.onConfirm(c.buildResult());
   }
 
   @override
@@ -110,8 +126,10 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
                 _SubjectCard(key: ValueKey('subject-${s.uid}'), c: c, s: s),
               if (orphans.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                Text('Bloques sin materia',
-                    style: Theme.of(context).textTheme.titleMedium,),
+                Text(
+                  'Bloques sin materia',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
                 Wrap(
                   spacing: 8,
                   children: [
@@ -128,25 +146,27 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
                 ),
                 for (final b in orphans)
                   _BlockRow(
-                      key: ValueKey('block-${b.uid}'),
-                      c: c,
-                      b: b,
-                      showSubject: true,),
+                    key: ValueKey('block-${b.uid}'),
+                    c: c,
+                    b: b,
+                    showSubject: true,
+                  ),
               ],
             ],
           ),
           bottomNavigationBar: SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 12,
+                runSpacing: 8,
                 children: [
                   TextButton(
                     key: const ValueKey('cancel-button'),
                     onPressed: _cancel,
                     child: const Text('Cancelar'),
                   ),
-                  const SizedBox(width: 12),
                   FilledButton(
                     key: const ValueKey('confirm-button'),
                     onPressed: c.hasErrors ? null : _confirm,
@@ -339,7 +359,8 @@ class _BlockRow extends StatelessWidget {
               key: ValueKey('block-day-${b.uid}'),
               initialValue: b.weekday >= 1 && b.weekday <= 7 ? b.weekday : null,
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Día', isDense: true),
+              decoration:
+                  const InputDecoration(labelText: 'Día', isDense: true),
               items: [
                 for (var d = 1; d <= 7; d++)
                   DropdownMenuItem(

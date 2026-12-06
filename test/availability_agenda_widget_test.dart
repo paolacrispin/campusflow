@@ -189,7 +189,7 @@ void main() {
     expect(find.byKey(const ValueKey('agenda-class-pdf')), findsOneWidget);
     expect(find.byKey(const ValueKey('agenda-class-manual')), findsOneWidget);
     expect(find.text('Matemática sintética'), findsNWidgets(2));
-    expect(find.textContaining('Bloqueo personal · Deporte'), findsOneWidget);
+    expect(find.textContaining('Actividad personal · Deporte'), findsOneWidget);
     expect(find.textContaining('Expirado'), findsNothing);
     expect(find.textContaining('Futuro'), findsNothing);
     expect(find.text('790 minutos disponibles para estudiar'), findsOneWidget);
@@ -318,7 +318,7 @@ void main() {
         );
       }
       if (source != 'blocks') {
-        expect(find.text('Bloqueo personal · Visible'), findsOneWidget);
+        expect(find.text('Actividad personal · Visible'), findsOneWidget);
       }
     }
   });
@@ -335,7 +335,7 @@ void main() {
       expect(find.text('Espacio disponible para estudiar'), findsNothing);
       expect(find.textContaining('Disponibilidad no calculada.'), findsWidgets);
       if (source == 'classes') {
-        expect(find.text('Bloqueo personal · Ocupado'), findsOneWidget);
+        expect(find.text('Actividad personal · Ocupado'), findsOneWidget);
       } else {
         expect(
           find.byKey(const ValueKey('agenda-class-present')),
@@ -488,7 +488,7 @@ void main() {
     await tester.tap(find.text('Mi día'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('agenda-class-changed')), findsOneWidget);
-    expect(find.text('Bloqueo personal · Cambio'), findsOneWidget);
+    expect(find.text('Actividad personal · Cambio'), findsOneWidget);
     expect(find.text('820 minutos disponibles para estudiar'), findsOneWidget);
   });
 

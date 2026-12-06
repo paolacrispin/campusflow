@@ -11,6 +11,7 @@ class PersonalBlocksController extends ChangeNotifier {
   bool busy = false;
   String? error;
   bool _disposed = false;
+  int _loadGeneration = 0;
 
   void _notify() {
     if (!_disposed) notifyListeners();
@@ -23,17 +24,24 @@ class PersonalBlocksController extends ChangeNotifier {
   }
 
   Future<void> load() async {
+    final generation = ++_loadGeneration;
+    bool isCurrent() => !_disposed && generation == _loadGeneration;
     loading = true;
     error = null;
     _notify();
     try {
-      blocks = await repository.getPersonalBlocks();
+      final loaded = await repository.getPersonalBlocks();
+      if (isCurrent()) blocks = loaded;
     } catch (_) {
-      blocks = [];
-      error = 'No se pudieron cargar los bloqueos. Inténtalo de nuevo.';
+      if (isCurrent()) {
+        blocks = [];
+        error = 'No se pudieron cargar las actividades. Inténtalo de nuevo.';
+      }
     } finally {
-      loading = false;
-      _notify();
+      if (isCurrent()) {
+        loading = false;
+        _notify();
+      }
     }
   }
 
@@ -97,11 +105,11 @@ String messageForPersonalBlockFailure(Object failure) {
       PersonalBlockIssue.invalidValidity =>
         'La fecha de fin debe ser igual o posterior a la de inicio.',
       PersonalBlockIssue.rejectedByDatabase =>
-        'Revisa los datos del bloqueo e inténtalo de nuevo.',
+        'Revisa los datos de la actividad e inténtalo de nuevo.',
     };
   }
   if (failure is PersonalBlockAccessDenied) {
-    return 'No tienes acceso a este bloqueo. Actualiza la página o vuelve a iniciar sesión.';
+    return 'No tienes acceso a esta actividad. Actualiza la página o vuelve a iniciar sesión.';
   }
   return 'No se pudo guardar el cambio. Inténtalo de nuevo.';
 }

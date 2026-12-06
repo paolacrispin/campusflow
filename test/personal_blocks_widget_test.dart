@@ -65,7 +65,7 @@ void main() {
       (tester) async {
     final repository = InMemoryPersonalBlockRepository();
     await _show(tester, repository);
-    expect(find.text('Aún no tienes bloqueos personales.'), findsOneWidget);
+    expect(find.text('Aún no tienes actividades personales.'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('new-personal-block')));
     await tester.pumpAndSettle();
     await _fill(tester);
@@ -76,7 +76,7 @@ void main() {
 
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Editar bloqueo'));
+    await tester.tap(find.text('Editar actividad'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('block-title')),
@@ -88,14 +88,14 @@ void main() {
 
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Eliminar bloqueo'));
+    await tester.tap(find.text('Eliminar actividad'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
     expect((await repository.getPersonalBlocks()), hasLength(1));
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Eliminar bloqueo'));
+    await tester.tap(find.text('Eliminar actividad'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Eliminar'));
     await tester.pumpAndSettle();
@@ -205,10 +205,10 @@ void main() {
       (tester) async {
     await _show(tester, _FailingRepository());
     expect(
-      find.text('No se pudieron cargar los bloqueos. Inténtalo de nuevo.'),
+      find.text('No se pudieron cargar las actividades. Inténtalo de nuevo.'),
       findsOneWidget,
     );
-    expect(find.text('Reintentar bloqueos'), findsOneWidget);
+    expect(find.text('Reintentar actividades'), findsOneWidget);
     expect(find.textContaining('PersonalBlockFailure'), findsNothing);
   });
 

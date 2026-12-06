@@ -39,6 +39,51 @@ class CampusDialogHost {
     });
   }
 
+  Future<DateTime?> pickLocalDate(
+    BuildContext context, {
+    required DateTime initial,
+    required DateTime firstDate,
+    required DateTime lastDate,
+    required String title,
+  }) {
+    final day = _dayInRange(initial, firstDate, lastDate);
+    final compact = _compact(context);
+    return show<DateTime>(
+      context,
+      (_) => compact
+          ? _LocalDateTimeDialog(
+              initial: day,
+              firstDate: firstDate,
+              lastDate: lastDate,
+              dateTitle: title,
+            )
+          : DatePickerDialog(
+              initialDate: day,
+              firstDate: firstDate,
+              lastDate: lastDate,
+              helpText: title,
+            ),
+    );
+  }
+
+  static bool _compact(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final height = size.height - MediaQuery.viewInsetsOf(context).bottom;
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    return size.width < 400 || height < 580 || scale > 1.25;
+  }
+
+  static DateTime _dayInRange(
+    DateTime initial,
+    DateTime firstDate,
+    DateTime lastDate,
+  ) {
+    final day = DateUtils.dateOnly(initial);
+    if (day.isBefore(firstDate)) return firstDate;
+    if (day.isAfter(lastDate)) return lastDate;
+    return day;
+  }
+
   /// On compact viewports the scrollable input dialog keeps every control
   /// reachable while the keyboard is visible or text is enlarged.
   Future<DateTime?> pickLocalDateTime(
@@ -48,18 +93,10 @@ class CampusDialogHost {
     required DateTime lastDate,
     required bool Function() isCurrent,
   }) async {
-    final size = MediaQuery.sizeOf(context);
-    final height = size.height - MediaQuery.viewInsetsOf(context).bottom;
-    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-    final initialDay = DateUtils.dateOnly(initial);
-    final day = initialDay.isBefore(firstDate)
-        ? firstDate
-        : initialDay.isAfter(lastDate)
-            ? lastDate
-            : initialDay;
+    final day = _dayInRange(initial, firstDate, lastDate);
     final initialTime = TimeOfDay.fromDateTime(initial);
 
-    if (size.width < 400 || height < 580 || scale > 1.25) {
+    if (_compact(context)) {
       return show<DateTime>(
         context,
         (_) => _LocalDateTimeDialog(
@@ -105,11 +142,13 @@ class _LocalDateTimeDialog extends StatefulWidget {
     required this.initial,
     required this.firstDate,
     required this.lastDate,
+    this.dateTitle,
   });
 
   final DateTime initial;
   final DateTime firstDate;
   final DateTime lastDate;
+  final String? dateTitle;
 
   @override
   State<_LocalDateTimeDialog> createState() => _LocalDateTimeDialogState();
@@ -156,8 +195,11 @@ class _LocalDateTimeDialogState extends State<_LocalDateTimeDialog> {
 
   void _confirm() {
     if (_form.currentState?.validate() != true) return;
+    final date = _parseDate(_dateInput.text)!;
     Navigator.of(context).pop(
-      _combine(_parseDate(_dateInput.text)!, _parseTime(_timeInput.text)!),
+      widget.dateTitle != null
+          ? date
+          : _combine(date, _parseTime(_timeInput.text)!),
     );
   }
 
@@ -173,7 +215,7 @@ class _LocalDateTimeDialogState extends State<_LocalDateTimeDialog> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Fecha y hora local',
+                  widget.dateTitle ?? 'Fecha y hora local',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: CampusSpace.md),
@@ -182,22 +224,29 @@ class _LocalDateTimeDialogState extends State<_LocalDateTimeDialog> {
                   controller: _dateInput,
                   decoration:
                       const InputDecoration(labelText: 'Fecha (DD/MM/AAAA)'),
-                  textInputAction: TextInputAction.next,
+                  textInputAction: widget.dateTitle == null
+                      ? TextInputAction.next
+                      : TextInputAction.done,
+                  onFieldSubmitted:
+                      widget.dateTitle == null ? null : (_) => _confirm(),
                   validator: (value) => _parseDate(value ?? '') == null
                       ? 'Ingresa una fecha válida.'
                       : null,
                 ),
-                const SizedBox(height: CampusSpace.md),
-                TextFormField(
-                  key: const ValueKey('campus-local-time'),
-                  controller: _timeInput,
-                  decoration: const InputDecoration(labelText: 'Hora (HH:MM)'),
-                  textInputAction: TextInputAction.done,
-                  onFieldSubmitted: (_) => _confirm(),
-                  validator: (value) => _parseTime(value ?? '') == null
-                      ? 'Ingresa una hora entre 00:00 y 23:59.'
-                      : null,
-                ),
+                if (widget.dateTitle == null) ...[
+                  const SizedBox(height: CampusSpace.md),
+                  TextFormField(
+                    key: const ValueKey('campus-local-time'),
+                    controller: _timeInput,
+                    decoration:
+                        const InputDecoration(labelText: 'Hora (HH:MM)'),
+                    textInputAction: TextInputAction.done,
+                    onFieldSubmitted: (_) => _confirm(),
+                    validator: (value) => _parseTime(value ?? '') == null
+                        ? 'Ingresa una hora entre 00:00 y 23:59.'
+                        : null,
+                  ),
+                ],
                 const SizedBox(height: CampusSpace.md),
                 Wrap(
                   alignment: WrapAlignment.end,
@@ -210,7 +259,11 @@ class _LocalDateTimeDialogState extends State<_LocalDateTimeDialog> {
                     ),
                     FilledButton(
                       onPressed: _confirm,
-                      child: const Text('Confirmar fecha y hora'),
+                      child: Text(
+                        widget.dateTitle == null
+                            ? 'Confirmar fecha y hora'
+                            : 'Confirmar fecha',
+                      ),
                     ),
                   ],
                 ),

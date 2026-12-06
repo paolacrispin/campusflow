@@ -12,9 +12,8 @@ import 'app_shell.dart';
 import 'design_system/campus_theme.dart';
 import 'domain/availability_service.dart';
 import 'features/recommendations/today_dashboard_service.dart';
-import 'features/agenda/weekly_agenda_screen.dart';
+import 'features/agenda/unified_agenda_screen.dart';
 import 'features/schedule/schedule_screen.dart';
-import 'features/study_preferences/study_preferences_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -51,28 +50,15 @@ Future<void> main() async {
         ),
         subjectRepositoryFactory: (_, __) => subjects,
         studyPreferencesRepositoryFactory: (_) => preferences,
-        scheduleBuilder: (_) => ScheduleScreen(
-          manualClassRepository: SupabaseManualClassRepository(client),
-          personalBlockRepository: personalBlocks,
-          subjectRepository: SupabaseSubjectRepository(client),
-        ),
-        agendaBuilder: (_) => WeeklyAgendaScreen(
-          repository: classes,
-          personalBlockRepository: personalBlocks,
-          availabilityService: availability,
-          onConfigurePreferences: (context) async {
-            final userId = auth.currentUser?.id;
-            if (userId == null) return;
-            await Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => StudyPreferencesScreen(
-                  repository: preferences,
-                  authRepository: auth,
-                  userId: userId,
-                ),
-              ),
-            );
-          },
+        agendaSources: AgendaSources(
+          availability: availability,
+          manualClasses: SupabaseManualClassRepository(client),
+          buildImport: (_, onConfirmed, isSessionCurrent) => ScheduleScreen(
+            repository: classes,
+            importOnly: true,
+            onScheduleChanged: onConfirmed,
+            isSessionCurrent: isSessionCurrent,
+          ),
         ),
       ),
     );
