@@ -1,15 +1,25 @@
 import 'package:flutter/material.dart';
-import '../../domain/models/task_item.dart';
+
+import '../../design_system/campus_components.dart';
+import '../../design_system/campus_local_date_time.dart';
+import '../../design_system/campus_theme.dart';
+import '../../design_system/campus_tokens.dart';
 import '../../domain/models/subject.dart';
+import '../../domain/models/task_item.dart';
 import '../../domain/repositories/subject_repository.dart';
+import 'task_form_dialog.dart';
 import 'tasks_controller.dart';
 
+enum _TaskFilter {
+  all('Todas'),
+  pending('Pendientes'),
+  completed('Completadas');
+
+  const _TaskFilter(this.label);
+  final String label;
+}
+
 class TasksScreen extends StatefulWidget {
-  final TasksController controller;
-  final String userId;
-  final SubjectRepository? subjectRepository;
-  final ValueChanged<TaskItem>? onRecordStudy;
-  final int refreshVersion;
   const TasksScreen({
     super.key,
     required this.controller,
@@ -17,17 +27,35 @@ class TasksScreen extends StatefulWidget {
     this.subjectRepository,
     this.onRecordStudy,
     this.refreshVersion = 0,
+    this.isSessionCurrent,
   });
+
+  final TasksController controller;
+  final String userId;
+  final SubjectRepository? subjectRepository;
+  final ValueChanged<TaskItem>? onRecordStudy;
+  final int refreshVersion;
+  final bool Function()? isSessionCurrent;
 
   @override
   State<TasksScreen> createState() => _TasksScreenState();
 }
 
 class _TasksScreenState extends State<TasksScreen> {
+  final _search = TextEditingController();
+  final _dialogs = CampusDialogHost();
+  var _filter = _TaskFilter.all;
+  List<Subject>? _subjects;
+  Future<void>? _subjectLoad;
+  bool _subjectLoadFailed = false;
+
+  bool _isCurrent() => mounted && widget.isSessionCurrent?.call() != false;
+
   @override
   void initState() {
     super.initState();
     widget.controller.load();
+    _loadSubjects();
   }
 
   @override
@@ -36,59 +64,91 @@ class _TasksScreenState extends State<TasksScreen> {
     if (oldWidget.controller != widget.controller ||
         oldWidget.refreshVersion != widget.refreshVersion) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.controller.load();
+        if (_isCurrent()) widget.controller.load();
       });
     }
   }
 
+  @override
+  void dispose() {
+    _dialogs.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSubjects() =>
+      _subjectLoad ??= _readSubjects().whenComplete(() => _subjectLoad = null);
+
+  Future<void> _readSubjects() async {
+    final repository = widget.subjectRepository;
+    if (repository == null || !_isCurrent()) return;
+    try {
+      final subjects = await repository.getSubjects();
+      if (_isCurrent()) {
+        setState(() {
+          _subjects = subjects;
+          _subjectLoadFailed = false;
+        });
+      }
+    } catch (_) {
+      if (_isCurrent()) setState(() => _subjectLoadFailed = true);
+    }
+  }
+
   void _message(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    if (_isCurrent()) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   Future<void> _edit([TaskItem? task]) async {
-    List<Subject> subjects = const [];
-    if (widget.subjectRepository != null) {
-      try {
-        subjects = await widget.subjectRepository!.getSubjects();
-      } catch (_) {
-        if (mounted)
-          _message('No se pudieron cargar las materias. Intenta de nuevo.');
+    if (!_isCurrent() || widget.controller.busy) return;
+    if (widget.subjectRepository != null && _subjects == null) {
+      await _loadSubjects();
+      if (!_isCurrent()) return;
+      if (_subjects == null) {
+        _message('No se pudieron cargar las materias. Intenta de nuevo.');
         return;
       }
     }
-    if (!mounted) return;
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (_) => TaskFormDialog(
+    final userId = widget.userId;
+    final subjects = _subjects ?? const <Subject>[];
+    final saved = await _dialogs.show<bool>(
+      context,
+      (_) => TaskFormDialog(
         task: task,
-        userId: widget.userId,
+        userId: userId,
         subjects: subjects,
-        onSave: (value) => widget.controller.save(value, editing: task != null),
+        isSessionCurrent: _isCurrent,
+        onSave: (value) async =>
+            _isCurrent() &&
+            await widget.controller.save(value, editing: task != null),
       ),
     );
-    if (!mounted) return;
-    if (saved == true)
+    if (saved == true) {
       _message(task == null ? 'Tarea creada.' : 'Tarea actualizada.');
-    if (saved == false && widget.controller.error != null)
-      _message(widget.controller.error!);
+    }
   }
 
   Future<void> _toggle(TaskItem task) async {
+    if (!_isCurrent()) return;
     final completed = !task.isCompleted;
     final ok = await widget.controller.setCompleted(task, completed);
-    if (mounted)
-      _message(
-        ok
-            ? (completed ? 'Tarea completada.' : 'Tarea reabierta.')
-            : widget.controller.error!,
-      );
+    if (ok) {
+      _message(completed ? 'Tarea completada.' : 'Tarea reabierta.');
+    } else if (widget.controller.error case final error?) {
+      _message(error);
+    }
   }
 
   Future<void> _delete(TaskItem task) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    if (!_isCurrent()) return;
+    final confirmed = await _dialogs.show<bool>(
+      context,
+      (context) => AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.all(CampusSpace.sm),
         title: const Text('Eliminar tarea'),
         content: Text('¿Eliminar “${task.title}”?'),
         actions: [
@@ -103,388 +163,420 @@ class _TasksScreenState extends State<TasksScreen> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !_isCurrent()) return;
     final ok = await widget.controller.delete(task);
-    if (mounted) _message(ok ? 'Tarea eliminada.' : widget.controller.error!);
+    if (ok) {
+      _message('Tarea eliminada.');
+    } else if (widget.controller.error case final error?) {
+      _message(error);
+    }
   }
+
+  String _normalize(String value) => value
+      .toLowerCase()
+      .trim()
+      .replaceAll('á', 'a')
+      .replaceAll('é', 'e')
+      .replaceAll('í', 'i')
+      .replaceAll('ó', 'o')
+      .replaceAll('ú', 'u')
+      .replaceAll('ü', 'u');
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
         animation: widget.controller,
         builder: (context, _) {
           final state = widget.controller;
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Tareas',
-                            style: Theme.of(context).textTheme.headlineSmall,
+          final countDone =
+              state.tasks.where((task) => task.isCompleted).length;
+          final subjects = {
+            for (final subject in _subjects ?? <Subject>[])
+              subject.id: subject.name,
+          };
+          final query = _normalize(_search.text);
+          final visible = state.tasks.where((task) {
+            final matchesFilter = switch (_filter) {
+              _TaskFilter.all => true,
+              _TaskFilter.pending => !task.isCompleted,
+              _TaskFilter.completed => task.isCompleted,
+            };
+            return matchesFilter &&
+                (_normalize(task.title).contains(query) ||
+                    _normalize(subjects[task.subjectId] ?? '').contains(query));
+          }).toList();
+          final hasTasks = state.tasks.isNotEmpty;
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final twoColumns = constraints.maxWidth >=
+                  900 * MediaQuery.textScalerOf(context).scale(16) / 16;
+              return Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1120),
+                  child: CustomScrollView(
+                    key: const ValueKey('tasks-page-scroll'),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.all(CampusSpace.md),
+                        sliver: SliverToBoxAdapter(
+                          child: _header(
+                            context,
+                            pending: state.tasks.length - countDone,
+                            completed: countDone,
+                            showCounts: hasTasks ||
+                                (!state.loading && !state.loadFailed),
                           ),
                         ),
-                        FilledButton.icon(
-                          onPressed: state.busy ? null : () => _edit(),
-                          icon: const Icon(Icons.add),
-                          label: const Text('Nueva tarea'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16),
-                    child: Text(
-                      'Vista preliminar: las tareas se pierden al cerrar sesión.',
-                    ),
-                  ),
-                  if (state.loadFailed && state.tasks.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        children: [
-                          Expanded(child: Text(state.error!)),
-                          TextButton(
-                            onPressed: state.load,
-                            child: const Text('Reintentar'),
-                          ),
-                        ],
                       ),
-                    ),
-                  if (state.busy) const LinearProgressIndicator(),
-                  Expanded(
-                    child: state.loading
-                        ? const Center(child: CircularProgressIndicator())
-                        : state.loadFailed && state.tasks.isEmpty
-                            ? Center(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(state.error!),
-                                    TextButton(
-                                      onPressed: state.load,
-                                      child: const Text('Reintentar'),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            : state.tasks.isEmpty
-                                ? const Center(
-                                    child: Text('Aún no tienes tareas.'),
-                                  )
-                                : ListView.builder(
-                                    itemCount: state.tasks.length,
-                                    itemBuilder: (context, index) {
-                                      final task = state.tasks[index];
-                                      final due = task.dueAt.toLocal();
-                                      final date =
-                                          MaterialLocalizations.of(context)
-                                              .formatMediumDate(due);
-                                      final time =
-                                          MaterialLocalizations.of(context)
-                                              .formatTimeOfDay(
-                                        TimeOfDay.fromDateTime(due),
-                                      );
-                                      return Card(
-                                        margin: const EdgeInsets.symmetric(
-                                          horizontal: 16,
-                                          vertical: 4,
-                                        ),
-                                        child: ListTile(
-                                          title: Text(task.title),
-                                          subtitle: Text(
-                                            '$date · $time\nPrioridad ${task.priority} · ${task.remainingMinutes} min restantes${task.isCompleted ? ' · Completada' : ''}',
-                                          ),
-                                          isThreeLine: true,
-                                          trailing: PopupMenuButton<String>(
-                                            enabled: !state.busy,
-                                            onSelected: (action) {
-                                              if (action == 'study') {
-                                                widget.onRecordStudy
-                                                    ?.call(task);
-                                              }
-                                              if (action == 'edit') _edit(task);
-                                              if (action == 'toggle')
-                                                _toggle(task);
-                                              if (action == 'delete')
-                                                _delete(task);
-                                            },
-                                            itemBuilder: (_) => [
-                                              if (widget.onRecordStudy !=
-                                                      null &&
-                                                  !task.isCompleted &&
-                                                  task.remainingMinutes > 0)
-                                                const PopupMenuItem(
-                                                  value: 'study',
-                                                  child:
-                                                      Text('Registrar avance'),
-                                                ),
-                                              const PopupMenuItem(
-                                                value: 'edit',
-                                                child: Text('Editar'),
-                                              ),
-                                              PopupMenuItem(
-                                                value: 'toggle',
-                                                child: Text(
-                                                  task.isCompleted
-                                                      ? 'Reabrir'
-                                                      : 'Completar',
-                                                ),
-                                              ),
-                                              const PopupMenuItem(
-                                                value: 'delete',
-                                                child: Text('Eliminar'),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      );
-                                    },
+                      if (state.loading ||
+                          state.busy ||
+                          state.loadFailed ||
+                          _subjectLoadFailed)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(
+                            CampusSpace.md,
+                            0,
+                            CampusSpace.md,
+                            CampusSpace.md,
+                          ),
+                          sliver: SliverToBoxAdapter(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (state.loading || state.busy)
+                                  const LinearProgressIndicator(
+                                    semanticsLabel: 'Actualizando tareas',
                                   ),
+                                if (state.loadFailed)
+                                  _LoadNotice(
+                                    message: state.error ??
+                                        'No se pudieron cargar las tareas.',
+                                    onRetry: state.load,
+                                  ),
+                                if (_subjectLoadFailed) ...[
+                                  const SizedBox(height: CampusSpace.xs),
+                                  _LoadNotice(
+                                    message:
+                                        'No se pudieron cargar las materias.',
+                                    onRetry: _loadSubjects,
+                                    retryLabel: 'Reintentar materias',
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (visible.isNotEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(
+                            CampusSpace.md,
+                            0,
+                            CampusSpace.md,
+                            CampusSpace.xl,
+                          ),
+                          sliver: SliverList.separated(
+                            itemCount: twoColumns
+                                ? (visible.length + 1) ~/ 2
+                                : visible.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: CampusSpace.sm),
+                            itemBuilder: (context, index) {
+                              Widget card(TaskItem task) => _TaskCard(
+                                    task: task,
+                                    subject: subjects[task.subjectId],
+                                    busy: state.busy,
+                                    onStudy: widget.onRecordStudy,
+                                    onEdit: () => _edit(task),
+                                    onToggle: () => _toggle(task),
+                                    onDelete: () => _delete(task),
+                                  );
+                              if (!twoColumns) return card(visible[index]);
+                              final first = index * 2;
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: card(visible[first])),
+                                  const SizedBox(width: CampusSpace.sm),
+                                  Expanded(
+                                    child: first + 1 < visible.length
+                                        ? card(visible[first + 1])
+                                        : const SizedBox(),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        )
+                      else if (!state.loading &&
+                          (hasTasks || !state.loadFailed))
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: CampusSpace.md,
+                          ),
+                          sliver: SliverToBoxAdapter(
+                            child: CampusCard(
+                              child: Text(
+                                hasTasks
+                                    ? 'No hay tareas que coincidan con tu búsqueda o filtro.'
+                                    : 'Aún no tienes tareas.',
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           );
         },
       );
+
+  Widget _header(
+    BuildContext context, {
+    required int pending,
+    required int completed,
+    required bool showCounts,
+  }) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: CampusSpace.md,
+          runSpacing: CampusSpace.sm,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text('Mis tareas', style: text.displaySmall),
+                ),
+                const SizedBox(height: CampusSpace.xxs),
+                const Text('Organiza lo que tienes por hacer, a tu ritmo.'),
+              ],
+            ),
+            FilledButton.icon(
+              style: CampusTheme.featuredButton,
+              onPressed: widget.controller.busy ? null : _edit,
+              icon: const Icon(Icons.add),
+              label: const Text('Nueva tarea'),
+            ),
+          ],
+        ),
+        const SizedBox(height: CampusSpace.md),
+        if (showCounts) ...[
+          Wrap(
+            spacing: CampusSpace.sm,
+            runSpacing: CampusSpace.xs,
+            children: [
+              CampusStatusChip(
+                label: pending == 1 ? '1 pendiente' : '$pending pendientes',
+                tone: CampusTone.info,
+                icon: Icons.pending_actions,
+              ),
+              CampusStatusChip(
+                label:
+                    completed == 1 ? '1 completada' : '$completed completadas',
+                tone: CampusTone.success,
+                icon: Icons.task_alt,
+              ),
+            ],
+          ),
+          const SizedBox(height: CampusSpace.md),
+        ],
+        TextField(
+          controller: _search,
+          decoration: InputDecoration(
+            labelText: 'Buscar por título o materia',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: _search.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Limpiar búsqueda',
+                    onPressed: () => setState(_search.clear),
+                    icon: const Icon(Icons.close),
+                  ),
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: CampusSpace.sm),
+        Wrap(
+          spacing: CampusSpace.xs,
+          runSpacing: CampusSpace.xs,
+          children: [
+            for (final filter in _TaskFilter.values)
+              ChoiceChip(
+                label: Text(filter.label),
+                selected: _filter == filter,
+                showCheckmark: true,
+                onSelected: (_) => setState(() => _filter = filter),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
-class TaskFormDialog extends StatefulWidget {
-  final TaskItem? task;
-  final String userId;
-  final List<Subject> subjects;
-  final Future<bool> Function(TaskItem) onSave;
-  const TaskFormDialog({
-    super.key,
-    this.task,
-    required this.userId,
-    this.subjects = const [],
-    required this.onSave,
+class _LoadNotice extends StatelessWidget {
+  const _LoadNotice({
+    required this.message,
+    required this.onRetry,
+    this.retryLabel = 'Reintentar',
   });
 
+  final String message;
+  final VoidCallback onRetry;
+  final String retryLabel;
+
   @override
-  State<TaskFormDialog> createState() => _TaskFormDialogState();
+  Widget build(BuildContext context) => CampusNotice(
+        title: message,
+        message: '',
+        tone: CampusTone.danger,
+        icon: Icons.error_outline,
+        action: TextButton(onPressed: onRetry, child: Text(retryLabel)),
+      );
 }
 
-class _TaskFormDialogState extends State<TaskFormDialog> {
-  final _form = GlobalKey<FormState>();
-  late final TextEditingController _title;
-  late final TextEditingController _estimated;
-  late final TextEditingController _remaining;
-  late int _priority;
-  late bool _divisible;
-  String? _subjectId;
-  DateTime? _due;
-  bool _saving = false;
-  String? _error;
+enum _TaskAction { edit, toggle, delete }
+
+class _TaskCard extends StatelessWidget {
+  const _TaskCard({
+    required this.task,
+    required this.subject,
+    required this.busy,
+    required this.onStudy,
+    required this.onEdit,
+    required this.onToggle,
+    required this.onDelete,
+  });
+
+  final TaskItem task;
+  final String? subject;
+  final bool busy;
+  final ValueChanged<TaskItem>? onStudy;
+  final VoidCallback onEdit;
+  final VoidCallback onToggle;
+  final VoidCallback onDelete;
 
   @override
-  void initState() {
-    super.initState();
-    _title = TextEditingController(text: widget.task?.title ?? '');
-    _estimated = TextEditingController(
-      text: widget.task?.estimatedMinutes.toString() ?? '',
-    );
-    _remaining = TextEditingController(
-      text: widget.task?.remainingMinutes.toString() ?? '',
-    );
-    _priority = widget.task?.priority ?? 2;
-    _divisible = widget.task?.divisible ?? true;
-    _subjectId = widget.task?.subjectId;
-    _due = widget.task?.dueAt.toLocal();
-  }
-
-  @override
-  void dispose() {
-    _title.dispose();
-    _estimated.dispose();
-    _remaining.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickDue() async {
-    final now = DateTime.now();
-    final date = await showDatePicker(
-      context: context,
-      initialDate: _due ?? now,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
-    );
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: _due == null
-          ? TimeOfDay.fromDateTime(now)
-          : TimeOfDay.fromDateTime(_due!),
-    );
-    if (time == null || !mounted) return;
-    setState(
-      () => _due =
-          DateTime(date.year, date.month, date.day, time.hour, time.minute),
-    );
-  }
-
-  String? _positive(String? value) {
-    final n = int.tryParse(value?.trim() ?? '');
-    return n == null || n <= 0 ? 'Ingresa minutos mayores a cero.' : null;
-  }
-
-  String? _remainingValid(String? value) {
-    final n = int.tryParse(value?.trim() ?? '');
-    final max = int.tryParse(_estimated.text.trim());
-    if (n == null || n < 0) return 'Ingresa minutos no negativos.';
-    if (max != null && n > max)
-      return 'No puede superar los minutos estimados.';
-    return null;
-  }
-
-  Future<void> _save() async {
-    final valid = _form.currentState!.validate();
-    if (_due == null)
-      setState(() => _error = 'Selecciona fecha y hora de entrega.');
-    if (!valid || _due == null) return;
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    final task = TaskItem(
-      id: widget.task?.id ?? '',
-      userId: widget.userId,
-      subjectId: _subjectId,
-      title: _title.text.trim(),
-      dueAt: _due!.toUtc(),
-      priority: _priority,
-      estimatedMinutes: int.parse(_estimated.text.trim()),
-      remainingMinutes: int.parse(_remaining.text.trim()),
-      divisible: _divisible,
-      status: widget.task?.status ?? 'pending',
-    );
-    final ok = await widget.onSave(task);
-    if (!mounted) return;
-    if (ok) {
-      Navigator.pop(context, true);
-    } else {
-      setState(() {
-        _saving = false;
-        _error = 'No se pudo guardar la tarea. Intenta de nuevo.';
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: Text(widget.task == null ? 'Nueva tarea' : 'Editar tarea'),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
-            child: Form(
-              key: _form,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: _title,
-                    decoration: const InputDecoration(labelText: 'Título'),
-                    validator: (value) => value == null || value.trim().isEmpty
-                        ? 'Ingresa un título.'
-                        : null,
-                  ),
-                  TextFormField(
-                    controller: _estimated,
-                    decoration:
-                        const InputDecoration(labelText: 'Minutos estimados'),
-                    keyboardType: TextInputType.number,
-                    validator: _positive,
-                  ),
-                  TextFormField(
-                    controller: _remaining,
-                    decoration:
-                        const InputDecoration(labelText: 'Minutos restantes'),
-                    keyboardType: TextInputType.number,
-                    validator: _remainingValid,
-                  ),
-                  DropdownButtonFormField<int>(
-                    initialValue: _priority,
-                    decoration: const InputDecoration(labelText: 'Prioridad'),
-                    items: const [
-                      DropdownMenuItem(value: 1, child: Text('1 · Baja')),
-                      DropdownMenuItem(value: 2, child: Text('2 · Media')),
-                      DropdownMenuItem(value: 3, child: Text('3 · Alta')),
-                    ],
-                    onChanged: _saving
-                        ? null
-                        : (value) => setState(() => _priority = value!),
-                  ),
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: widget.subjects.any((s) => s.id == _subjectId)
-                        ? _subjectId
-                        : null,
-                    decoration:
-                        const InputDecoration(labelText: 'Materia (opcional)'),
-                    items: [
-                      const DropdownMenuItem(
-                        value: '',
-                        child: Text('Sin materia'),
-                      ),
-                      ...widget.subjects.map(
-                        (subject) => DropdownMenuItem(
-                          value: subject.id,
-                          child: Text(
-                            '${subject.courseCode} · ${subject.groupCode} · ${subject.name}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ],
-                    onChanged: _saving
-                        ? null
-                        : (value) => setState(
-                              () => _subjectId = value == '' ? null : value,
-                            ),
-                  ),
-                  SwitchListTile(
-                    title: const Text('Se puede dividir'),
-                    value: _divisible,
-                    onChanged: _saving
-                        ? null
-                        : (value) => setState(() => _divisible = value),
-                  ),
-                  TextButton(
-                    onPressed: _saving ? null : _pickDue,
-                    child: Text(
-                      _due == null
-                          ? 'Elegir fecha y hora límite'
-                          : 'Entrega: ${MaterialLocalizations.of(context).formatMediumDate(_due!)} · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(_due!))}',
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    final (priority, tone) = switch (task.priority) {
+      3 => ('Alta', CampusTone.danger),
+      2 => ('Media', CampusTone.warning),
+      _ => ('Baja', CampusTone.neutral),
+    };
+    final canStudy =
+        onStudy != null && !task.isCompleted && task.remainingMinutes > 0;
+    final covered = task.estimatedMinutes - task.remainingMinutes;
+    return CampusCard(
+      key: ValueKey('task-card-${task.id}'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(task.title, style: theme.titleLarge),
                     ),
+                    if (subject != null)
+                      Text(subject!, style: theme.bodyMedium),
+                  ],
+                ),
+              ),
+              PopupMenuButton<_TaskAction>(
+                tooltip: 'Acciones de la tarea',
+                enabled: !busy,
+                onSelected: (action) => switch (action) {
+                  _TaskAction.edit => onEdit(),
+                  _TaskAction.toggle => onToggle(),
+                  _TaskAction.delete => onDelete(),
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: _TaskAction.edit,
+                    child: Text('Editar'),
                   ),
-                  if (_error != null)
-                    Text(
-                      _error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
+                  PopupMenuItem(
+                    value: _TaskAction.toggle,
+                    child: Text(task.isCompleted ? 'Reabrir' : 'Completar'),
+                  ),
+                  const PopupMenuItem(
+                    value: _TaskAction.delete,
+                    child: Text('Eliminar'),
+                  ),
                 ],
               ),
+            ],
+          ),
+          const SizedBox(height: CampusSpace.xs),
+          Wrap(
+            spacing: CampusSpace.xs,
+            runSpacing: CampusSpace.xs,
+            children: [
+              CampusStatusChip(
+                label: 'Prioridad: $priority',
+                tone: tone,
+                icon: Icons.flag_outlined,
+              ),
+              if (task.isCompleted)
+                const CampusStatusChip(
+                  label: 'Completada',
+                  tone: CampusTone.success,
+                  icon: Icons.task_alt,
+                ),
+            ],
+          ),
+          const SizedBox(height: CampusSpace.sm),
+          Text('Vence el ${campusLocalDateTimeLabel(task.dueAt.toLocal())}'),
+          const SizedBox(height: CampusSpace.xxs),
+          Wrap(
+            spacing: CampusSpace.md,
+            runSpacing: CampusSpace.xxs,
+            children: [
+              Text('${task.estimatedMinutes} min estimados'),
+              Text(
+                task.remainingMinutes == 0
+                    ? 'Sin minutos pendientes'
+                    : '${task.remainingMinutes} min restantes',
+                style: theme.labelLarge,
+              ),
+            ],
+          ),
+          if (task.estimatedMinutes > 0 && covered >= 0) ...[
+            const SizedBox(height: CampusSpace.sm),
+            CampusProgress(
+              label: 'Tiempo estimado cubierto',
+              value: covered / task.estimatedMinutes,
+              valueLabel: '$covered de ${task.estimatedMinutes} min',
             ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: _saving ? null : () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: _saving ? null : _save,
-            child: Text(_saving ? 'Guardando…' : 'Guardar'),
-          ),
+          ],
+          if (canStudy) ...[
+            const SizedBox(height: CampusSpace.sm),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: busy ? null : () => onStudy?.call(task),
+                icon: const Icon(Icons.add_task),
+                label: const Text('Registrar avance'),
+              ),
+            ),
+          ],
         ],
-      );
+      ),
+    );
+  }
 }
