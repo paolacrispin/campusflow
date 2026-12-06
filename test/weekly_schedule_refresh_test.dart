@@ -190,7 +190,7 @@ void main() {
     expect(savedReads, 1);
 
     await _navigate(tester, 'Materias');
-    await _tap(tester, find.byType(PopupMenuButton<String>));
+    await _tap(tester, find.byTooltip('Acciones de Cálculo original, grupo A'));
     await _tap(tester, find.text('Editar'));
     await tester.enterText(
       find.byType(TextFormField).at(2),
