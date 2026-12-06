@@ -188,9 +188,7 @@ void main() {
     auth.changes.add(auth.user);
     await tester.pumpAndSettle();
     expect(find.text('Guardar preferencias'), findsNothing);
-    expect(find.text('La sesión cambió. Volver a Hoy'), findsOneWidget);
-    await tester.tap(find.text('La sesión cambió. Volver a Hoy'));
-    await tester.pumpAndSettle();
+    expect(find.byType(StarterHome), findsOneWidget);
     await tester.tap(find.text('Configurar preferencias de estudio'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Configuración pendiente'), findsOneWidget);
