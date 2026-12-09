@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dabe_student_planner/data/in_memory_study_interactions.dart';
+import 'package:dabe_student_planner/data/in_memory_task_repository.dart';
 import 'package:dabe_student_planner/data/in_memory_study_preferences_repository.dart';
 import 'package:dabe_student_planner/domain/auth_repository.dart';
 import 'package:dabe_student_planner/domain/models/interaction_failure.dart';
@@ -8,9 +9,7 @@ import 'package:dabe_student_planner/domain/repositories/personal_block_reposito
 import 'package:dabe_student_planner/domain/models/study_session.dart';
 import 'package:dabe_student_planner/domain/models/subject.dart';
 import 'package:dabe_student_planner/domain/models/task_item.dart';
-import 'package:dabe_student_planner/domain/models/task_patch.dart';
 import 'package:dabe_student_planner/domain/repositories/study_session_repository.dart';
-import 'package:dabe_student_planner/domain/repositories/task_repository.dart';
 import 'package:dabe_student_planner/features/recommendations/today_dashboard_service.dart';
 
 import 'agenda_fixture.dart';
@@ -24,9 +23,16 @@ class FullDemoFixture {
 
   final auth = DemoAuth();
   final _tasks = <(String, String), TaskItem>{};
-  late final _interactions = InMemoryStudyInteractions.sharedTasks(_tasks);
-  late final first = DemoAccount('a', _tasks, _interactions, empty: false);
-  late final second = DemoAccount('b', _tasks, _interactions, empty: true);
+  final _deleted = <(String, String)>{};
+  late final _interactions =
+      InMemoryStudyInteractions.sharedTasks(_tasks, _deleted);
+  late final first = DemoAccount(
+    DemoTasks('a', _tasks, _deleted),
+    _interactions,
+    empty: false,
+  );
+  late final second =
+      DemoAccount(DemoTasks('b', _tasks, _deleted), _interactions, empty: true);
 
   final _newAccounts = <String, DemoAccount>{};
 
@@ -35,7 +41,11 @@ class FullDemoFixture {
         'b' => second,
         _ => _newAccounts.putIfAbsent(
             id,
-            () => DemoAccount(id, _tasks, _interactions, empty: true),
+            () => DemoAccount(
+              DemoTasks(id, _tasks, _deleted),
+              _interactions,
+              empty: true,
+            ),
           ),
       };
 
@@ -100,13 +110,12 @@ class DemoAuth implements AuthRepository {
 }
 
 class DemoAccount {
-  DemoAccount(this.id, this._tasks, this._interactions, {required this.empty});
+  DemoAccount(this.tasks, this._interactions, {required this.empty});
 
-  final String id;
+  String get id => tasks.userId;
   final bool empty;
-  final Map<(String, String), TaskItem> _tasks;
   final InMemoryStudyInteractions _interactions;
-  late final tasks = DemoTasks(id, _tasks);
+  final DemoTasks tasks;
   late final agenda = AgendaFixture(
     id,
     tasks: tasks,
@@ -165,12 +174,13 @@ class DemoAccount {
 }
 
 /// CRUD de la demo sobre las mismas filas que cambian al registrar una sesión.
-class DemoTasks implements TaskRepository {
-  DemoTasks(this.userId, this._tasks);
+class DemoTasks extends InMemoryTaskRepository {
+  DemoTasks(
+    String userId,
+    Map<(String, String), TaskItem> tasks,
+    Set<(String, String)> deleted,
+  ) : super.shared(userId, tasks, deleted);
 
-  final String userId;
-  final Map<(String, String), TaskItem> _tasks;
-  int _nextId = 0;
   bool failNextRead = false;
 
   @override
@@ -179,50 +189,8 @@ class DemoTasks implements TaskRepository {
       failNextRead = false;
       throw StateError('Lectura interrumpida en la demo');
     }
-    return _tasks.values.where((task) => task.userId == userId).toList()
-      ..sort((a, b) => a.dueAt.compareTo(b.dueAt));
+    return super.getTasks();
   }
-
-  TaskItem _require(String id) =>
-      _tasks[(userId, id)] ?? (throw StateError('Tarea inexistente'));
-
-  @override
-  Future<TaskItem> createTask(TaskItem task) async {
-    final id = 'demo-${++_nextId}';
-    return _tasks[(userId, id)] = task.copyWith(id: id, userId: userId);
-  }
-
-  @override
-  Future<TaskItem> updateTask(TaskItem task) async {
-    _require(task.id);
-    return _tasks[(userId, task.id)] = task.copyWith(userId: userId);
-  }
-
-  @override
-  Future<void> toggleTaskCompleted(String taskId, bool isCompleted) async {
-    final task = _require(taskId);
-    _tasks[(userId, taskId)] =
-        task.copyWith(status: isCompleted ? 'done' : 'pending');
-  }
-
-  @override
-  Future<void> deleteTask(String taskId) async {
-    _require(taskId);
-    _tasks.remove((userId, taskId));
-  }
-
-  // Operaciones con revisión (#59): la demo aún usa las rutas anteriores.
-  @override
-  Future<TaskItem> patchTask(String id, int revision, TaskPatch patch) =>
-      throw UnimplementedError();
-
-  @override
-  Future<TaskItem> setTaskCompleted(String id, int revision, bool done) =>
-      throw UnimplementedError();
-
-  @override
-  Future<void> softDeleteTask(String id, int revision) =>
-      throw UnimplementedError();
 }
 
 /// Simula perder el recibo después de aplicar la escritura en memoria.

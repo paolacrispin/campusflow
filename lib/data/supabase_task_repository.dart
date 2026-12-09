@@ -71,17 +71,36 @@ class SupabaseTaskRepository implements TaskRepository {
 
   @override
   Future<TaskItem> createTask(TaskItem task) async {
-    final user = _client.auth.currentUser;
-    if (user == null) throw Exception('Usuario no autenticado.');
+    _requireSession();
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) throw const TaskFailure(TaskIssue.unauthenticated);
 
-    final payload = task.toMap();
-    payload['user_id'] = user.id;
-    payload['due_at'] = task.dueAt.toUtc().toIso8601String();
-
-    final response =
-        await _client.from('tasks').insert(payload).select().single();
-
-    return TaskItem.fromMap(response);
+    // El corte de #59 concede INSERT solo para estas columnas de negocio.
+    final payload = {
+      'user_id': userId,
+      'subject_id': task.subjectId,
+      'title': task.title,
+      'due_at': task.dueAt.toUtc().toIso8601String(),
+      'priority': task.priority,
+      'estimated_minutes': task.estimatedMinutes,
+      'remaining_minutes': task.remainingMinutes,
+      'divisible': task.divisible,
+      'status': task.status,
+    };
+    try {
+      final response =
+          await _client.from('tasks').insert(payload).select().single();
+      return TaskItem.fromMap(response);
+    } on PostgrestException catch (error) {
+      if (error.code == '23503')
+        throw const TaskFailure(TaskIssue.invalidValue);
+      if (error.code == '23514' || error.code == '22003') {
+        throw const TaskFailure(TaskIssue.invalidMinutes);
+      }
+      throw taskFailureFrom(error);
+    } catch (error) {
+      throw taskFailureFrom(error);
+    }
   }
 
   @override

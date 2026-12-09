@@ -98,12 +98,13 @@ class _TasksScreenState extends State<TasksScreen> {
   void _message(String message) {
     if (_isCurrent()) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
   Future<void> _edit([TaskItem? task]) async {
-    if (!_isCurrent() || widget.controller.busy) return;
+    if (!_isCurrent() || !widget.controller.canWrite) return;
     if (widget.subjectRepository != null && _subjects == null) {
       await _loadSubjects();
       if (!_isCurrent()) return;
@@ -121,9 +122,7 @@ class _TasksScreenState extends State<TasksScreen> {
         userId: userId,
         subjects: subjects,
         isSessionCurrent: _isCurrent,
-        onSave: (value) async =>
-            _isCurrent() &&
-            await widget.controller.save(value, editing: task != null),
+        controller: widget.controller,
       ),
     );
     if (saved == true) {
@@ -132,18 +131,18 @@ class _TasksScreenState extends State<TasksScreen> {
   }
 
   Future<void> _toggle(TaskItem task) async {
-    if (!_isCurrent()) return;
+    if (!_isCurrent() || !widget.controller.canWrite) return;
     final completed = !task.isCompleted;
     final ok = await widget.controller.setCompleted(task, completed);
     if (ok) {
       _message(completed ? 'Tarea completada.' : 'Tarea reabierta.');
-    } else if (widget.controller.error case final error?) {
-      _message(error);
+    } else if (widget.controller.issue case final issue?) {
+      _message(taskIssueMessage(issue));
     }
   }
 
   Future<void> _delete(TaskItem task) async {
-    if (!_isCurrent()) return;
+    if (!_isCurrent() || !widget.controller.canWrite) return;
     final confirmed = await _dialogs.show<bool>(
       context,
       (context) => AlertDialog(
@@ -163,12 +162,14 @@ class _TasksScreenState extends State<TasksScreen> {
         ],
       ),
     );
-    if (confirmed != true || !_isCurrent()) return;
+    if (confirmed != true || !_isCurrent() || !widget.controller.canWrite) {
+      return;
+    }
     final ok = await widget.controller.delete(task);
     if (ok) {
       _message('Tarea eliminada.');
-    } else if (widget.controller.error case final error?) {
-      _message(error);
+    } else if (widget.controller.issue case final issue?) {
+      _message(taskIssueMessage(issue));
     }
   }
 
@@ -285,7 +286,7 @@ class _TasksScreenState extends State<TasksScreen> {
                               Widget card(TaskItem task) => _TaskCard(
                                     task: task,
                                     subject: subjects[task.subjectId],
-                                    busy: state.busy,
+                                    busy: !state.canWrite,
                                     onStudy: widget.onRecordStudy,
                                     onEdit: () => _edit(task),
                                     onToggle: () => _toggle(task),
@@ -362,7 +363,7 @@ class _TasksScreenState extends State<TasksScreen> {
             ),
             FilledButton.icon(
               style: CampusTheme.featuredButton,
-              onPressed: widget.controller.busy ? null : _edit,
+              onPressed: widget.controller.canWrite ? _edit : null,
               icon: const Icon(Icons.add),
               label: const Text('Nueva tarea'),
             ),

@@ -242,7 +242,9 @@ void main() {
 
     await tryDelete();
     expect(
-      find.text('Esta materia tiene tareas o bloques de horario vinculados.'),
+      find.textContaining(
+        'Esta materia tiene tareas o bloques de horario vinculados.',
+      ),
       findsOneWidget,
     );
     expect((await repo.getSubjects()), hasLength(1));

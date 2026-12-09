@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -155,6 +159,145 @@ void main() {
         failure(TaskIssue.unauthenticated),
       );
     });
+  });
+
+  test('el alta respeta las columnas del corte y editar usa la RPC', () async {
+    const userId = '10000000-0000-4000-8000-000000000059';
+    const dueAt = '2030-03-04T14:00:00.000Z';
+    String part(Object value) =>
+        base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
+    final token = '${part({'alg': 'HS256'})}.${part({
+          'sub': userId,
+          'exp': 4102444800,
+          'role': 'authenticated',
+        })}.synthetic';
+    final now = DateTime.utc(2026, 12, 9);
+    final createPayload = {
+      'user_id': userId,
+      'subject_id': null,
+      'title': 'Tarea sintética',
+      'due_at': dueAt,
+      'priority': 2,
+      'estimated_minutes': 60,
+      'remaining_minutes': 35,
+      'divisible': true,
+      'status': 'pending',
+    };
+    final requests = <List<Object?>>[];
+    final httpClient = MockClient((request) async {
+      final path = request.url.path;
+      Object? body;
+      if (path == '/auth/v1/token') {
+        body = {
+          'access_token': token,
+          'refresh_token': 'synthetic',
+          'token_type': 'bearer',
+          'expires_in': 3600,
+          'user': {
+            'id': userId,
+            'aud': 'authenticated',
+            'app_metadata': {},
+            'user_metadata': {},
+            'created_at': now.toIso8601String(),
+          },
+        };
+      } else {
+        expect(request.method, 'POST');
+        requests.add([path, jsonDecode(request.body)]);
+        final row = {
+          ...createPayload,
+          'id': taskId,
+          'revision': requests.length,
+        };
+        body = switch (path) {
+          '/rest/v1/tasks' => row,
+          '/rest/v1/rpc/patch_task' => [
+              {...row, 'title': 'Título nuevo'},
+            ],
+          '/rest/v1/rpc/set_task_status' => [
+              {...row, 'status': 'done'},
+            ],
+          '/rest/v1/rpc/soft_delete_task' => null,
+          _ => fail('Ruta inesperada: $path'),
+        };
+      }
+      return http.Response(
+        jsonEncode(body),
+        200,
+        headers: {'content-type': 'application/json'},
+        request: request,
+      );
+    });
+    final client = SupabaseClient(
+      'https://synthetic.supabase.co',
+      'synthetic-key',
+      httpClient: httpClient,
+      authOptions: AuthClientOptions(
+        autoRefreshToken: false,
+        pkceAsyncStorage: InMemoryAuthStorage(),
+      ),
+    );
+    addTearDown(client.dispose);
+    await client.auth.signInWithPassword(
+      email: 'test@example.test',
+      password: 'synthetic',
+    );
+    final repo = SupabaseTaskRepository(client);
+    final created = await repo.createTask(
+      TaskItem(
+        id: 'un-id-en-el-borrador',
+        userId: 'otro-usuario',
+        title: 'Tarea sintética',
+        dueAt: DateTime.parse('2030-03-04T10:00:00-04:00'),
+        estimatedMinutes: 60,
+        remainingMinutes: 35,
+        revision: 99,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    expect(created.revision, 1);
+    expect(created.userId, userId);
+    final patched = await repo.patchTask(
+      created.id,
+      created.revision,
+      TaskPatch(title: 'Título nuevo'),
+    );
+    expect(patched.revision, 2);
+    final completed = await repo.setTaskCompleted(
+      patched.id,
+      patched.revision,
+      true,
+    );
+    expect(completed.isCompleted, isTrue);
+    expect(completed.remainingMinutes, 35);
+    await repo.softDeleteTask(completed.id, completed.revision);
+    expect(requests, [
+      ['/rest/v1/tasks', createPayload],
+      [
+        '/rest/v1/rpc/patch_task',
+        {
+          'p_task_id': taskId,
+          'p_expected_revision': 1,
+          'p_patch': {'title': 'Título nuevo'},
+        }
+      ],
+      [
+        '/rest/v1/rpc/set_task_status',
+        {
+          'p_task_id': taskId,
+          'p_expected_revision': 2,
+          'p_status': 'done',
+        }
+      ],
+      [
+        '/rest/v1/rpc/soft_delete_task',
+        {
+          'p_task_id': taskId,
+          'p_expected_revision': 3,
+        }
+      ],
+    ]);
   });
 
   group('InMemoryTaskRepository', () {
