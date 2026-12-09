@@ -179,9 +179,16 @@ begin
     raise exception 'HU59 FAIL: tarea inexistente';
   exception when sqlstate 'CFA04' then null;
   end;
-  insert into public.study_sessions (user_id, task_id, started_at, minutes_worked)
-  values ('00000000-0000-4000-a000-00000000059a', t1, '2030-03-04T14:00:00Z', 10);
 end $$;
+
+-- Sesión histórica, insertada como dueño: no cambia la revisión y funciona
+-- antes y después de #12 (que retira el INSERT directo).
+reset role;
+insert into public.study_sessions (user_id, task_id, started_at, minutes_worked)
+values ('00000000-0000-4000-a000-00000000059a', '00000000-0000-4000-a000-0000000059a1',
+        '2030-03-04T14:00:00Z', 10);
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-4000-a000-00000000059a","role":"authenticated"}';
 
 -- Decisión y valoración sobre la tarea activa (#26 y #28).
 do $$
@@ -271,11 +278,17 @@ begin
   delete from public.tasks where id = t1;
   get diagnostics n = row_count;
   if n <> 0 then raise exception 'HU59 FAIL: DELETE directo sobre tarea eliminada'; end if;
+  -- Sesión nueva: con #12 por RPC (notFound); antes, INSERT directo (RLS).
   begin
-    insert into public.study_sessions (user_id, task_id, started_at, minutes_worked)
-    values ('00000000-0000-4000-a000-00000000059a', t1, '2030-03-05T14:00:00Z', 10);
+    if to_regprocedure('public.record_study_session(uuid, uuid, timestamptz, timestamptz, integer, uuid)') is not null then
+      perform public.record_study_session('00000000-0000-4000-e000-000000000010', t1,
+        '2030-03-05T14:00:00Z', '2030-03-05T14:10:00Z', 10, null);
+    else
+      insert into public.study_sessions (user_id, task_id, started_at, minutes_worked)
+      values ('00000000-0000-4000-a000-00000000059a', t1, '2030-03-05T14:00:00Z', 10);
+    end if;
     raise exception 'HU59 FAIL: sesión nueva sobre tarea eliminada';
-  exception when insufficient_privilege then null;
+  exception when insufficient_privilege or sqlstate 'CFA04' then null;
   end;
   begin
     perform public.record_recommendation_decision(
