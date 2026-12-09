@@ -149,6 +149,54 @@ Evidencia del 2026-12-09 en Supabase de desarrollo:
 
 Quedan para #59 la condición de tarea activa en la RPC y en la lectura, y las pruebas con tarea eliminada. Quedan para #12 las pruebas de conservación de sesiones vinculadas al valorar.
 
+**Implementado en #12, pendiente de revisión de la líder.** La migración aditiva `202612090004_study_sessions.sql` depende de las de #26, #28 y #59. Agrega a `study_sessions`:
+
+- `operation_id`, con `UNIQUE (user_id, operation_id)`;
+- `recommendation_decision_id`, con FK compuesta `(recommendation_decision_id, task_id, user_id)` hacia `recommendation_feedback(id, task_id, user_id)`;
+- `remaining_minutes_after`, que es el saldo devuelto en el recibo;
+- un índice de historial `(user_id, task_id, started_at desc, id)`.
+
+Las columnas nuevas admiten nulos para no forzar un relleno de filas previas. Al aplicar la migración, la tabla de desarrollo no tenía filas. Las sesiones nuevas siempre las llenan.
+
+La RPC `record_study_session(p_operation_id, p_task_id, p_started_at, p_ended_at, p_minutes_worked, p_recommendation_decision_id)` pertenece a `campusflow_interactions` y solo la ejecuta `authenticated`. Sigue la propuesta de «RPC de sesiones y vínculo SQL»:
+
+1. Valida la entrada.
+2. Serializa por (usuario, operación) y busca el recibo en la propia sesión. Compara el vínculo con `IS NOT DISTINCT FROM`. Si la carga es otra, devuelve `CFA05`.
+3. Bloquea la tarea activa y propia con `FOR UPDATE` y luego la decisión con `FOR SHARE`, en el orden tarea → decisión.
+4. Inserta la sesión y descuenta el saldo en la misma transacción.
+
+El descuento pasa por el trigger de #59, así que cada sesión incrementa la revisión y la tarea sigue en `pending` aunque el saldo llegue a 0. Una sesión nueva sobre una tarea eliminada da `CFA04`. Un reintento idéntico devuelve el recibo original aunque la tarea se haya completado o eliminado, o la decisión haya cambiado después.
+
+Errores nuevos:
+
+- `CFA09`: tarea completada.
+- `CFA10`: saldo insuficiente.
+- `CFA11`: decisión no aceptada.
+- `CFA12`: intervalo inválido.
+
+`decisionFailureFrom` los traduce para los tres adaptadores.
+
+Permisos: se retiran los privilegios directos de `anon` y `authenticated` sobre `study_sessions`. Solo queda la lectura. La política `study_sessions_active` de #59 se reemplaza por `study_sessions_select_active`, que permite leer solo sesiones de tareas activas.
+
+`SupabaseStudySessionRepository` implementa `recordSession` y `listSessions`. `listSessions` devuelve `notFound` si la tarea no es visible.
+
+Pruebas:
+
+- `test/supabase_study_session_repository_test.dart` (sin red).
+- `supabase/tests/hu11_study_sessions.sql` (transacción con `ROLLBACK`). Incluye que las sesiones vinculadas se conservan al cambiar la decisión y al valorar.
+- `test/study_session_repository_rls_test.dart` (concurrencia real): ráfagas que exceden el saldo, misma clave en paralelo, respuesta perdida, carreras con rechazo de la decisión, ajuste de saldo, cierre y eliminación, y aislamiento.
+- `supabase/tests/hu59_tasks_revision.sql` se ajustó para crear su sesión histórica como dueño y usar la RPC al comprobar la tarea eliminada.
+
+Evidencia del 2026-12-09 en Supabase de desarrollo:
+
+- Un ensayo con `ROLLBACK` ejecutó la migración y los scripts de HU-11 y #59 completos.
+- Después se aplicó la migración, que superó sus comprobaciones de permisos.
+- Se repitieron los dos scripts SQL sobre la base migrada.
+- Pasaron las pruebas de concurrencia de #12, #59, #28 y #26.
+- Los datos sintéticos de HU-10, HU-11, HU-12 y #59 se limpiaron; `supabase/tests/hu11_cleanup_synthetic.sql` borra primero las sesiones por la FK hacia la decisión.
+
+Sigue pendiente conectar la UI de HU-11 (#27), que depende del corte de permisos de Tareas y del cliente de la líder.
+
 **Pendiente de implementación.** Revisar y entregar RPCs, migraciones, permisos, cambios en los adaptadores y actualización del cliente de Tareas. Los fakes cubren las reglas de las tres interacciones sobre tareas de prueba activas. La revisión de fila y la eliminación lógica se verificarán con sus cambios de infraestructura. La política de retención y purga definitiva sigue pendiente de decisión.
 
 ## Supabase · inventario y cambios para revisión

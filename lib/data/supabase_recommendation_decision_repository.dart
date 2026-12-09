@@ -66,6 +66,15 @@ InteractionFailure decisionFailureFrom(Object error) {
         return const InteractionFailure(InteractionIssue.notFound);
       case 'CFA05':
         return const InteractionFailure(InteractionIssue.operationConflict);
+      // Sesiones de estudio (#12).
+      case 'CFA09':
+        return const InteractionFailure(InteractionIssue.taskCompleted);
+      case 'CFA10':
+        return const InteractionFailure(InteractionIssue.insufficientRemaining);
+      case 'CFA11':
+        return const InteractionFailure(InteractionIssue.ineligibleDecision);
+      case 'CFA12':
+        return const InteractionFailure(InteractionIssue.invalidInterval);
     }
   }
   if (error is AuthException) {

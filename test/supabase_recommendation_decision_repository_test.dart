@@ -88,6 +88,10 @@ void main() {
       'CFA04': InteractionIssue.notFound,
       'CFA05': InteractionIssue.operationConflict,
       'CFA06': InteractionIssue.persistence,
+      'CFA09': InteractionIssue.taskCompleted,
+      'CFA10': InteractionIssue.insufficientRemaining,
+      'CFA11': InteractionIssue.ineligibleDecision,
+      'CFA12': InteractionIssue.invalidInterval,
       '23505': InteractionIssue.persistence,
       '08006': InteractionIssue.persistence,
     };
