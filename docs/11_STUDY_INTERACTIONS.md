@@ -1,6 +1,6 @@
 # Interacciones de estudio · HU-10, HU-11 y HU-12
 
-La líder aprobó los contratos de `8b7f2c7c6ac88b21cb803056aa95d934db968c74`, los parches parciales con revisión de servidor y la eliminación lógica para el MVP. Esta entrega fija los contratos Dart y el comportamiento esperado. Los adaptadores, las migraciones y la política de purga y retención quedan pendientes. HU-09 está integrada mediante el PR #57. Alcance P0 a partir de [#11](https://github.com/paolacrispin/campusflow/issues/11), [#26 y sus decisiones funcionales](https://github.com/paolacrispin/campusflow/issues/26#issuecomment-7263116038), [#12](https://github.com/paolacrispin/campusflow/issues/12), [#27](https://github.com/paolacrispin/campusflow/issues/27), [#13](https://github.com/paolacrispin/campusflow/issues/13) y [#28](https://github.com/paolacrispin/campusflow/issues/28).
+La líder aprobó los contratos de `8b7f2c7c6ac88b21cb803056aa95d934db968c74`, los parches parciales con revisión de servidor y la eliminación lógica para el MVP. Las migraciones aditivas y los adaptadores Supabase de decisiones (#26), valoraciones (#28), tareas (#59) y sesiones (#12) están implementados e integrados en `main`. El cliente de Tareas usa las operaciones con revisión en el PR #76. Flutter Web mantiene deshabilitados los adaptadores reales de decisiones, valoraciones y sesiones hasta la activación coordinada. La política de retención y purga definitiva sigue pendiente. HU-09 está integrada mediante el PR #57. Alcance P0 a partir de [#11](https://github.com/paolacrispin/campusflow/issues/11), [#26 y sus decisiones funcionales](https://github.com/paolacrispin/campusflow/issues/26#issuecomment-7263116038), [#12](https://github.com/paolacrispin/campusflow/issues/12), [#27](https://github.com/paolacrispin/campusflow/issues/27), [#13](https://github.com/paolacrispin/campusflow/issues/13) y [#28](https://github.com/paolacrispin/campusflow/issues/28).
 
 ## Arquitectura y datos
 
@@ -106,7 +106,7 @@ El fake se crea con tareas sintéticas (`InMemoryStudyInteractions(tasks).forUse
 
 ### #26 · Persistencia de decisiones (PR #72)
 
-La migración `202612080001_recommendation_decisions.sql` audita duplicados y agrega `UNIQUE (user_id, task_id, suggested_start_at, suggested_minutes)` y `UNIQUE (id, task_id, user_id)`. También crea el registro privado `private.interaction_receipts`, con clave (usuario, tipo, operación) y tipos `decision` y `feedback`, este último para #28. La RPC `record_recommendation_decision` tiene como dueño al rol `campusflow_interactions` (`NOLOGIN`, sin `BYPASSRLS`) y fija `search_path`. Supabase no permite dar a ese rol acceso al esquema `auth`, por lo que el usuario se obtiene con `private.request_user_id()`, una copia exacta de `auth.uid()`. La migración comprueba que ambas devuelven lo mismo. Solo la ejecuta `authenticated`. Primero recupera el recibo y después bloquea la tarea propia con `FOR SHARE`. Hace un upsert que solo cambia `decision` y guarda el recibo en la misma transacción. Se retiran todos los privilegios directos de `anon` y `authenticated` sobre `recommendation_feedback`, incluido `TRUNCATE`, que Supabase concede por defecto. Solo queda la lectura filtrada por RLS. Errores: `CFA01` sin sesión, `CFA02` ID inválido, `CFA03` minutos inválidos, `CFA04` tarea inexistente o ajena, `CFA05` conflicto de clave y `CFA06` valor inválido. `SupabaseRecommendationDecisionRepository` los traduce a `InteractionFailure`. Pruebas: `test/supabase_recommendation_decision_repository_test.dart` (sin red), `supabase/tests/hu10_recommendation_decisions.sql` (transacción con `ROLLBACK`) y `test/recommendation_decision_repository_rls_test.dart` (concurrencia real). Evidencia del 2026-12-08 en Supabase de desarrollo (PostgreSQL 17): la migración aplicó sus comprobaciones de permisos, el script SQL llegó al final sin dejar filas y la prueba de concurrencia pasó con dos usuarios de prueba. Después se limpiaron los datos sintéticos. El #59 incorporó la condición de tarea activa en la RPC y en la lectura y verificó los recibos después de eliminar. Quedan para #12 la conservación de sesiones vinculadas al rechazar y la carrera entre el cambio de decisión y el alta de una sesión.
+La migración `202612080001_recommendation_decisions.sql` audita duplicados y agrega `UNIQUE (user_id, task_id, suggested_start_at, suggested_minutes)` y `UNIQUE (id, task_id, user_id)`. También crea el registro privado `private.interaction_receipts`, con clave (usuario, tipo, operación) y tipos `decision` y `feedback`, este último para #28. La RPC `record_recommendation_decision` tiene como dueño al rol `campusflow_interactions` (`NOLOGIN`, sin `BYPASSRLS`) y fija `search_path`. Supabase no permite dar a ese rol acceso al esquema `auth`, por lo que el usuario se obtiene con `private.request_user_id()`, una copia exacta de `auth.uid()`. La migración comprueba que ambas devuelven lo mismo. Solo la ejecuta `authenticated`. Primero recupera el recibo y después bloquea la tarea propia con `FOR SHARE`. Hace un upsert que solo cambia `decision` y guarda el recibo en la misma transacción. Se retiran todos los privilegios directos de `anon` y `authenticated` sobre `recommendation_feedback`, incluido `TRUNCATE`, que Supabase concede por defecto. Solo queda la lectura filtrada por RLS. Errores: `CFA01` sin sesión, `CFA02` ID inválido, `CFA03` minutos inválidos, `CFA04` tarea inexistente o ajena, `CFA05` conflicto de clave y `CFA06` valor inválido. `SupabaseRecommendationDecisionRepository` los traduce a `InteractionFailure`. Pruebas: `test/supabase_recommendation_decision_repository_test.dart` (sin red), `supabase/tests/hu10_recommendation_decisions.sql` (transacción con `ROLLBACK`) y `test/recommendation_decision_repository_rls_test.dart` (concurrencia real). Evidencia del 2026-12-08 en Supabase de desarrollo (PostgreSQL 17): la migración aplicó sus comprobaciones de permisos, el script SQL llegó al final sin dejar filas y la prueba de concurrencia pasó con dos usuarios de prueba. Después se limpiaron los datos sintéticos. El #59 incorporó la condición de tarea activa en la RPC y en la lectura y verificó los recibos después de eliminar. El #12 verificó que rechazar una decisión conserva las sesiones ya vinculadas y probó la carrera entre el cambio de decisión y el alta de una sesión.
 
 ### #28 · Persistencia de valoraciones (PR #73)
 
@@ -123,7 +123,7 @@ Evidencia del 2026-12-09 en Supabase de desarrollo:
 - Las pruebas de concurrencia de #28 y #26 pasaron con dos usuarios de prueba.
 - Los datos sintéticos se limpiaron con `supabase/tests/hu12_cleanup_synthetic.sql`.
 
-El #59 incorporó la condición de tarea activa en la RPC y en la lectura y verificó los recibos después de eliminar. Quedan para #12 las pruebas de conservación de sesiones vinculadas al valorar.
+El #59 incorporó la condición de tarea activa en la RPC y en la lectura y verificó los recibos después de eliminar. El #12 verificó que las sesiones ya vinculadas se conservan al valorar.
 
 ### #59 · Revisión y eliminación lógica de tareas (PR #74 y cliente)
 
@@ -157,37 +157,87 @@ Evidencia del 2026-12-09 en Supabase de desarrollo:
 - Pasaron las pruebas de concurrencia de #59 (ediciones simultáneas, carrera edición/cierre/eliminación, carrera decisión/eliminación, recibos con tarea eliminada y aislamiento), #28 y #26.
 - Los datos sintéticos se limpiaron.
 
-Quedan para #12 que cada sesión nueva incremente la revisión y las carreras de avance con edición, cierre y eliminación. La retención y la purga definitiva siguen pendientes de decisión.
+El #12 usa este mismo trigger para incrementar la revisión en cada sesión nueva y verifica las carreras de avance con edición, cierre y eliminación. La retención y la purga definitiva siguen pendientes de decisión.
 
 **Validación local del cliente.** `test/tasks_widget_test.dart` cubre los parches explícitos, ajustes, recuperación de conflictos y protección contra respuestas tardías. `test/campusflow_full_demo_test.dart` verifica el avance simulado, los recibos históricos, la actualización de Hoy y Materias y la asociación conservada tras eliminar. `test/task_revision_test.dart` comprueba el alta y las RPCs con transporte simulado.
 
 **Ensayo SQL del cliente.** En una instancia desechable de Supabase PostgreSQL 17.12 y sin red, las dos pruebas SQL de #59 pasaron con `ROLLBACK`. El ensayo del archivo de corte versionado verificó el alta con las nueve columnas que envía Flutter y que la FK bloquea el borrado de una materia vinculada a una tarea eliminada. El arranque de esa imagen traía una variante antigua de `auth.uid()`. Solo en la instancia de prueba se reprodujo la lectura de claims que exige #26. La verificación del esquema efectivo del entorno de destino sigue pendiente.
 
-**Pendiente de integración.** Activar el corte previa aprobación y validar la transición en Supabase. Conectar decisiones, valoraciones y sesiones al cliente requiere la coordinación de permisos y adaptadores. El backend de sesiones y sus carreras reales se verifican en #12.
+### #12 · Persistencia de sesiones de estudio (PR #75)
 
-## Supabase · inventario y cambios para revisión
+La migración aditiva `202612090004_study_sessions.sql` depende de las de #26, #28 y #59. Agrega a `study_sessions`:
 
-La migración inicial `202610300001_initial.sql` crea las ocho tablas con RLS y políticas `*_own` para CRUD por usuario. También concede CRUD a `authenticated` y revoca permisos de `anon`. `202611170001_apply_confirmed_import.sql` añade una RPC de importación con `security invoker` y ejecución solo para autenticados; no cambia las tablas de interacción ni sus políticas. Este inventario corresponde al esquema versionado. Antes de migrar, comparar el esquema efectivo de desarrollo con el repositorio.
+- `operation_id`, con `UNIQUE (user_id, operation_id)`;
+- `recommendation_decision_id`, con FK compuesta `(recommendation_decision_id, task_id, user_id)` hacia `recommendation_feedback(id, task_id, user_id)`;
+- `remaining_minutes_after`, que es el saldo devuelto en el recibo;
+- un índice de historial `(user_id, task_id, started_at desc, id)`.
 
-| Tabla | Columnas y garantías reutilizables | Cambio requerido o propuesto |
+Las columnas nuevas admiten nulos para no forzar un relleno de filas previas. Al aplicar la migración, la tabla de desarrollo no tenía filas. Las sesiones nuevas siempre registran la clave de operación y el saldo posterior. El ID de decisión queda en `null` en una sesión independiente.
+
+La RPC `record_study_session(p_operation_id, p_task_id, p_started_at, p_ended_at, p_minutes_worked, p_recommendation_decision_id)` pertenece a `campusflow_interactions` y solo la ejecuta `authenticated`. Sigue el diseño de «RPC de sesiones y vínculo SQL».
+
+1. Valida la entrada.
+2. Serializa por (usuario, operación) y busca el recibo en la propia sesión. Compara el vínculo con `IS NOT DISTINCT FROM`. Si la carga es otra, devuelve `CFA05`.
+3. Bloquea la tarea activa y propia con `FOR UPDATE` y luego la decisión con `FOR SHARE`, en el orden tarea → decisión.
+4. Inserta la sesión y descuenta el saldo en la misma transacción.
+
+El descuento pasa por el trigger de #59, así que cada sesión incrementa la revisión y la tarea sigue en `pending` aunque el saldo llegue a 0. Una sesión nueva sobre una tarea eliminada da `CFA04`. Un reintento idéntico devuelve el recibo original aunque la tarea se haya completado o eliminado, o la decisión haya cambiado después.
+
+Errores nuevos:
+
+- `CFA09`: tarea completada.
+- `CFA10`: saldo insuficiente.
+- `CFA11`: decisión no aceptada.
+- `CFA12`: intervalo inválido.
+
+`decisionFailureFrom` los traduce para los tres adaptadores.
+
+La migración retira la escritura directa de `anon` y `authenticated` sobre `study_sessions` y conserva la lectura para `authenticated`. La política `study_sessions_active` de #59 se reemplaza por `study_sessions_select_active`, que permite leer solo sesiones de tareas activas.
+
+`SupabaseStudySessionRepository` implementa `recordSession` y `listSessions`. `listSessions` devuelve `notFound` si la tarea no es visible.
+
+Pruebas:
+
+- `test/supabase_study_session_repository_test.dart` (sin red).
+- `supabase/tests/hu11_study_sessions.sql` (transacción con `ROLLBACK`). Incluye que las sesiones vinculadas se conservan al cambiar la decisión y al valorar.
+- `test/study_session_repository_rls_test.dart` (concurrencia real): ráfagas que exceden el saldo, misma clave en paralelo, respuesta perdida, carreras con rechazo de la decisión, ajuste de saldo, cierre y eliminación, y aislamiento.
+- `supabase/tests/hu59_tasks_revision.sql` se ajustó para crear su sesión histórica como dueño y usar la RPC al comprobar la tarea eliminada.
+
+Evidencia del 2026-12-09 en Supabase de desarrollo:
+
+- Un ensayo con `ROLLBACK` ejecutó la migración y los scripts de HU-11 y #59 completos.
+- Después se aplicó la migración, que superó sus comprobaciones de permisos.
+- Se repitieron los dos scripts SQL sobre la base migrada.
+- Pasaron las pruebas de concurrencia de #12, #59, #28 y #26.
+- Los datos sintéticos de HU-10, HU-11, HU-12 y #59 se limpiaron; `supabase/tests/hu11_cleanup_synthetic.sql` borra primero las sesiones por la FK hacia la decisión.
+
+**Verificación conjunta de #75 y #76.** En una instancia desechable de Supabase PostgreSQL 17.12, sin red y con la misma adaptación de `auth.uid()` descrita en #59, pasaron con `ROLLBACK` los scripts de decisiones, valoraciones, sesiones, revisión y corte. Un ensayo con el corte versionado verificó el descuento y el incremento de revisión, el rechazo de un parche, un cierre y una eliminación con revisión obsoleta, y la conservación del saldo al guardar solo el título. El reintento devolvió el recibo original sin incrementar la revisión. Al provocar un fallo del descuento, la inserción de la sesión se revirtió. La instancia quedó con cero tareas, sesiones y recibos. Esta verificación se realizó por SQL y queda pendiente validar vía API en el entorno de destino.
+
+El backend y el adaptador están integrados en `main`. La interfaz de HU-11 (#27) funciona en la demo con un repositorio en memoria. Su conexión en Flutter Web depende de la integración del cliente de Tareas del PR #76 y del corte de permisos coordinado.
+
+## Supabase · esquema versionado
+
+La migración inicial `202610300001_initial.sql` crea las ocho tablas con RLS y políticas `*_own` para CRUD por usuario. También concede CRUD a `authenticated` y revoca permisos de `anon`. `202611170001_apply_confirmed_import.sql` añade una RPC de importación con `security invoker` y ejecución solo para autenticados; no cambia las tablas de interacción ni sus políticas. El inventario describe el esquema versionado hasta #12. Antes de activar el corte, comparar el esquema efectivo del entorno de destino con el repositorio.
+
+| Tabla | Columnas y garantías de base | Cambios aditivos integrados |
 |---|---|---|
-| `tasks` | UUID `id` / `user_id`, `subject_id`, `title`, `due_at`, `priority`, `estimated_minutes`, `remaining_minutes`, `divisible`, `status`, `created_at`, `updated_at`. PK, `UNIQUE (id, user_id)`, FK de materia compuesta, `0 <= remaining_minutes <= estimated_minutes`, estados `pending/done`, índice `(user_id, due_at)`. | Reusar checks y FK compuesta. Implementar revisión de servidor, marca de eliminación y rutas de lectura y escritura controladas antes de integrar HU-11. |
-| `recommendation_feedback` | UUID `id` / `user_id` / `task_id`, `suggested_start_at timestamptz`, `suggested_minutes > 0`, `decision` restringida, `useful` y `reason_code` nullable, `created_at`. FK `(task_id, user_id)`. | Añadir `UNIQUE (user_id, task_id, suggested_start_at, suggested_minutes)`. El índice único cubre consulta por identidad; la PK cubre lectura por ID. Propuesta: registro privado compartido para recibos de decisión y valoración. Agregar una clave única `(id, task_id, user_id)` como destino de la FK de sesión. |
-| `study_sessions` | UUID `id` / `user_id` / `task_id`, `started_at timestamptz`, `ended_at timestamptz` nullable, `minutes_worked > 0`, `created_at`, FK de tarea compuesta. El CHECK actual permite fin ausente o fin igual al inicio. | Añadir `recommendation_decision_id uuid` nullable, `operation_id`, unicidad `(user_id, operation_id)`, `remaining_minutes_after` con CHECK no negativo y fin obligatorio y posterior al inicio para nuevas sesiones. Índice `(user_id, task_id, started_at DESC, id)` para historial. |
+| `tasks` | UUID `id` / `user_id`, `subject_id`, `title`, `due_at`, `priority`, `estimated_minutes`, `remaining_minutes`, `divisible`, `status`, `created_at`, `updated_at`. PK, `UNIQUE (id, user_id)`, FK de materia compuesta, `0 <= remaining_minutes <= estimated_minutes`, estados `pending/done`, índice `(user_id, due_at)`. | #59 agrega `revision`, `deleted_at`, lecturas de tareas activas y RPCs con revisión. El corte de permisos directos sigue pendiente. |
+| `recommendation_feedback` | UUID `id` / `user_id` / `task_id`, `suggested_start_at timestamptz`, `suggested_minutes > 0`, `decision` restringida, `useful` y `reason_code` nullable, `created_at`. FK `(task_id, user_id)`. | #26 agrega `UNIQUE (user_id, task_id, suggested_start_at, suggested_minutes)` para consultas por identidad y `UNIQUE (id, task_id, user_id)` para la FK de sesión. La PK cubre lecturas por ID. #26 y #28 comparten el registro privado de recibos. |
+| `study_sessions` | UUID `id` / `user_id` / `task_id`, `started_at timestamptz`, `ended_at timestamptz` nullable, `minutes_worked > 0`, `created_at`, FK de tarea compuesta. El CHECK de base permite fin ausente o fin igual al inicio. | #12 agrega el vínculo opcional `recommendation_decision_id`, la clave `operation_id` con unicidad por usuario, el saldo del recibo `remaining_minutes_after` con CHECK no negativo y el índice de historial. La RPC exige fin posterior al inicio para nuevas sesiones. |
 
 ### Decisiones y valoraciones
 
-1. Auditar duplicados antes de activar el índice único. Si hay discrepancias de decisión, valoración o referencias, acordar cuál ID y datos conservar. No hay base para inferir la última decisión a partir de `created_at` cuando una fila pudo actualizarse. Desplegar el cambio de unicidad y rutas controladas junto con el adaptador.
-2. Propuesta de RPC de decisión: validar sesión, clave y tarea; hacer upsert con la clave única y actualizar únicamente `decision` en caso de conflicto. Para IDs nuevos `useful` comienza en `null`. La RPC de valoración actualiza únicamente `useful` por ID y usuario. Lecturas por RLS. Ambos procedimientos conservan `reason_code`, el ID de la decisión y los vínculos de sesiones.
-3. Para devolver recibos históricos y evitar que un reintento antiguo deshaga un cambio, se propone un registro privado de recibos con unicidad por (usuario, tipo, operación), ID de la fila, carga canónica o campos tipados y resultado de la escritura. La fila del negocio sigue en `recommendation_feedback`. Guardar recibo y efecto en la misma transacción. La alternativa de un único «último ID» en la fila no reconoce un reintento cuando ya se confirmó otra escritura; una operación basada solo en el valor deseado deduplica filas pero tampoco ofrece esta garantía. Si se usa una FK desde el registro, asociar ID y usuario con restricción compuesta; definir retención de recibos mientras el contrato permita reintentos y borrado por eliminación de cuenta.
+1. La migración de #26 audita duplicados antes de activar el índice único. Si detecta discrepancias de decisión, valoración o referencias, hay que acordar qué ID y datos conservar. Una fila actualizada conserva su `created_at`.
+2. La RPC de decisión valida sesión, clave y tarea. Hace upsert con la clave única y actualiza únicamente `decision` en caso de conflicto. Para IDs nuevos `useful` comienza en `null`. La RPC de valoración actualiza únicamente `useful` por ID y usuario. Lecturas por RLS. Ambos procedimientos conservan `reason_code`, el ID de la decisión y los vínculos de sesiones.
+3. Para devolver recibos históricos y evitar que un reintento antiguo deshaga un cambio, las RPCs usan un registro privado de recibos con unicidad por (usuario, tipo, operación), ID de la fila, carga canónica o campos tipados y resultado de la escritura. La fila del negocio sigue en `recommendation_feedback`. Guardar recibo y efecto en la misma transacción. La alternativa de un único «último ID» en la fila no reconoce un reintento cuando ya se confirmó otra escritura; una operación basada solo en el valor deseado deduplica filas pero tampoco ofrece esta garantía. Si se usa una FK desde el registro, asociar ID y usuario con restricción compuesta; definir retención de recibos mientras el contrato permita reintentos y borrado por eliminación de cuenta.
 
 ### RPC de sesiones y vínculo SQL
 
-1. Propuesta de RPC `record_study_session`: autenticar, validar tipos y serializar por (usuario, operación). El índice único protege también contra el uso simultáneo de la misma clave. Buscar el recibo antes de comprobar elegibilidad y saldo de nuevo. Comparar tarea, instantes UTC, minutos y `recommendation_decision_id` con igualdad que trate dos `null` como iguales. Esto recupera respuestas perdidas aun si la tarea se completó o la decisión cambió después.
+1. La RPC `record_study_session` autentica, valida tipos y serializa por (usuario, operación). El índice único protege también contra el uso simultáneo de la misma clave. Buscar el recibo antes de comprobar elegibilidad y saldo de nuevo. Comparar tarea, instantes UTC, minutos y `recommendation_decision_id` con igualdad que trate dos `null` como iguales. Esto recupera respuestas perdidas aun si la tarea se completó o la decisión cambió después.
 2. Para una operación nueva, bloquear primero la fila de tarea propia (`FOR UPDATE`) y verificar el estado y saldo vigentes. Si hay ID de decisión, buscar con el predicado conjunto de ID, usuario y tarea. Tomar un bloqueo que impida cambiar `decision` hasta confirmar (por ejemplo, `FOR SHARE`, que bloquea la actualización de columnas aun si no cambia la clave). Verificar `accepted` bajo ese bloqueo. En las mutaciones de interacciones que toman ambos bloqueos, respetar el orden tarea → decisión y comprobar nuevamente los predicados bajo bloqueo. Si el rechazo se confirma antes de validar, la sesión falla; si la sesión se confirma primero, se conserva su vínculo.
 3. Insertar la sesión con su saldo posterior, descontar de `tasks.remaining_minutes` y devolver el recibo en la misma transacción. Cualquier error revierte ambas escrituras. Se conserva el estado de la tarea incluso con saldo cero.
-4. Agregar una FK compuesta `(recommendation_decision_id, task_id, user_id)` hacia `recommendation_feedback(id, task_id, user_id)`. Con `MATCH SIMPLE`, el ID nulo omite solo esa relación. La FK obligatoria a `tasks(id, user_id)` sigue verificando propietario y tarea. El índice de referencia en sesiones puede cubrir `(recommendation_decision_id, task_id, user_id)` para consultas de atribución y comprobaciones de la FK. El vínculo no es único. La aceptación es una precondición transaccional, no una propiedad permanente de la sesión ni parte de la FK.
-5. Auditar filas previas antes de exigir los nuevos campos obligatorios de operación, saldo y fin. Los saldos históricos y los fines omitidos necesitan evidencia para un relleno. El vínculo nuevo es nullable y las sesiones previas sin atribución permanecen independientes.
+4. La migración agrega una FK compuesta `(recommendation_decision_id, task_id, user_id)` hacia `recommendation_feedback(id, task_id, user_id)`. Con `MATCH SIMPLE`, el ID nulo omite solo esa relación. La FK obligatoria a `tasks(id, user_id)` sigue verificando propietario y tarea. El índice de referencia en sesiones puede cubrir `(recommendation_decision_id, task_id, user_id)` para consultas de atribución y comprobaciones de la FK. El vínculo no es único. La aceptación es una precondición transaccional, no una propiedad permanente de la sesión ni parte de la FK.
+5. La migración mantiene los campos de operación y saldo como anulables para conservar filas previas. La RPC los llena junto con el fin al registrar cada sesión nueva. Los saldos históricos y los fines omitidos necesitan evidencia para un relleno. El vínculo nuevo es nullable y las sesiones previas sin atribución permanecen independientes.
 
 ### Protección de saldo al editar Tareas · estrategia aprobada
 
@@ -207,7 +257,7 @@ El registro de avance resta del saldo **actual** bajo el mismo bloqueo, aunque e
 
 ### Eliminación lógica de tareas · política aprobada
 
-Las FK `study_sessions(task_id, user_id)` y `recommendation_feedback(task_id, user_id)` apuntan a `tasks(id, user_id)` sin acción de borrado explícita (por defecto, `NO ACTION`). Hoy el borrado físico de HU-05 puede fallar si la tarea tiene dependencias. La FK nueva entre sesiones y decisiones agrega otra relación que se debe contemplar.
+Las FK `study_sessions(task_id, user_id)` y `recommendation_feedback(task_id, user_id)` apuntan a `tasks(id, user_id)` sin acción de borrado explícita (por defecto, `NO ACTION`). El borrado físico anterior al corte puede fallar si la tarea tiene dependencias. La FK entre sesiones y decisiones también se debe contemplar al purgar el historial.
 
 | Alternativa | Historial y métricas | Privacidad e idempotencia |
 |---|---|---|
@@ -223,20 +273,22 @@ Las escrituras nuevas de sesión, decisión o utilidad se rechazan. Después de 
 
 ### RLS y rutas de escritura
 
-Mantener RLS y FK compuesta en las tablas públicas. Derivar `user_id` del JWT en SQL y filtrar siempre por usuario además del identificador de negocio. La RLS actual separa usuarios, pero concede CRUD directo en filas propias; una inserción directa de sesión podría saltar el descuento y un PATCH de feedback podría alterar ambos campos. Propuesta a revisar: conservar lecturas para autenticados y retirar DML directo sobre sesiones, feedback y recibos; exponer solo RPCs de escritura. La RPC de importación puede ser invocadora porque dispone de DML directo. Para las nuevas RPCs, si se retira ese DML, usar dueño dedicado con los permisos mínimos, sin `BYPASSRLS` ni propiedad de tablas, políticas apropiadas para ese rol, `search_path` fijo y referencias calificadas. Restringir `EXECUTE` a `authenticated`, revocar concesiones a `PUBLIC` y `anon` y verificar permisos efectivos, incluidos los heredados. Retirar también el acceso directo a `UPDATE` y `DELETE` de `tasks` antes de habilitar esta integración. Exponer edición, estado y eliminación por RPC con comprobación de revisión. Preservar el alta por una ruta que fije dueño, revisión y marcas internas en servidor. Las lecturas ordinarias deben ocultar filas asociadas a tareas eliminadas, también ante acceso directo. Definir políticas o rutas de lectura con ese filtro y acceso histórico acotado a la recuperación autorizada del recibo. Las rutas antiguas deben quedar deshabilitadas al activar la integración. Nunca usar una clave privilegiada en Flutter Web.
+El esquema versionado mantiene RLS y las FK compuestas en las tablas públicas. Las RPCs derivan el usuario del JWT, usan un rol dedicado sin `BYPASSRLS` ni propiedad de tablas y conceden `EXECUTE` a `authenticated`. #26, #28 y #12 controlan las escrituras de decisiones, valoraciones y sesiones mediante RPCs. Los recibos privados se recuperan por operación autenticada. Las lecturas ordinarias filtran las interacciones asociadas a tareas eliminadas. La RPC de importación sigue usando sus permisos de invocador.
 
-Pruebas del backend: dos usuarios sintéticos, sesión ausente, IDs ajenos y tareas inexistentes, restricciones y DML directo, concurrencia con conexiones independientes, pérdida de respuesta, reintentos divergentes, preservación cruzada de decisión y voto, vínculo ajeno, rechazado y de otra tarea, rollback ante fallo parcial y carreras entre aceptación, rechazo, avance, edición, cierre y eliminación de tareas. Probar también parches sin edición de saldo, ajustes deliberados desde revisiones obsoletas, reducción de estimado y tratamiento de recibos al eliminar. Los fakes cubren semántica Dart; la entrega SQL debe aportar evidencia propia.
+Las escrituras directas de `tasks` siguen disponibles hasta aplicar el corte coordinado. El corte retira `UPDATE`, `DELETE` y `TRUNCATE` directos y conserva el alta con las columnas permitidas. Antes de habilitar los adaptadores de interacciones en Flutter Web, validar los permisos efectivos del entorno, incluidas las concesiones heredadas y la exclusión de las rutas antiguas. Flutter Web usa una clave pública.
+
+Pruebas del backend: dos usuarios sintéticos, sesión ausente, IDs ajenos y tareas inexistentes, restricciones y DML directo, concurrencia con conexiones independientes, pérdida de respuesta, reintentos divergentes, preservación cruzada de decisión y voto, vínculo ajeno, rechazado y de otra tarea, rollback ante fallo parcial y carreras entre aceptación, rechazo, avance, edición, cierre y eliminación de tareas. Probar también parches sin edición de saldo, ajustes deliberados desde revisiones obsoletas, reducción de estimado y tratamiento de recibos al eliminar. Los fakes cubren la semántica Dart. Las secciones #26, #28, #59 y #12 recogen la evidencia SQL y de concurrencia.
 
 ## Reparto de trabajo y requisitos de integración de HU-11
 
-| Entrega posterior | Responsable propuesto | Alcance y orden |
+| Entrega | Responsable | Estado |
 |---|---|---|
-| Infraestructura de Tareas | Compañera, revisión de la líder | Un PR técnico para la revisión de fila, parches explícitos, estado, eliminación lógica, lecturas activas y permisos. Publicar el contrato de RPCs y errores antes de conectar la UI. Implementar y verificar las carreras y la denegación de escrituras directas. |
-| Adaptación del cliente de Tareas | Líder, revisión de la compañera | Un PR separado para el estado del formulario, la intención de ajuste de saldo, el manejo de conflictos y la confirmación existente de HU-05. Puede avanzar con fakes cuando se acuerde el contrato técnico. La compañera conserva la responsabilidad sobre los adaptadores Supabase. Acordar puntos de integración antes de tocar un archivo compartido. |
-| Persistencia de interacciones | Compañera, revisión de la líder | PRs de #26, #12 y #28. #26 provee el ID y la clave de la decisión. #12 usa esa clave y la infraestructura de Tareas para registrar y descontar. #28 comparte los recibos con #26 y aplica las reglas de tarea activa. |
-| Interfaces de interacciones e integración | Líder, verificación conjunta | #11, #27 y #13 pueden avanzar con los fakes en sus propias ramas. Conectar #27 al backend tras cumplir los requisitos de integración. |
+| Infraestructura de Tareas | Compañera, revisión de la líder | Integrada por #74. El corte de permisos permanece en `supabase/pending/`. |
+| Adaptación del cliente de Tareas | Líder, revisión de la compañera | Implementada en el PR #76 con parches, estado y eliminación por revisión. Pendiente de revisión e integración en `main`. |
+| Persistencia de interacciones | Compañera, revisión de la líder | Backends y adaptadores de #26, #28 y #12 integrados en `main`. |
+| Activación en Flutter Web | Líder, verificación conjunta | Las interfaces de #11, #27 y #13 se prueban con fakes. Conectar sus adaptadores Supabase después de validar el corte. |
 
-**Requisitos previos para conectar HU-11 al backend.** Deben estar integrados la protección de saldo, la eliminación lógica, el cliente de Tareas compatible y las rutas autenticadas de #26 y #12 necesarias para registrar sesiones vinculadas. Probar con dos usuarios sintéticos y conexiones independientes las carreras de avance con edición, finalización y eliminación. Verificar que las consultas excluyen eliminadas, las nuevas escrituras se rechazan, los reintentos confirmados conservan su recibo y la API no permite saltarse las RPCs. Coordinar la activación de permisos y adaptadores para que una versión anterior de Tareas no pueda sobrescribir el saldo.
+**Antes de activar HU-11 en Flutter Web.** Integrar el cliente de Tareas compatible, validar y aplicar el corte coordinado, y comprobar el flujo contra un entorno autorizado. En el esquema de destino, verificar con dos usuarios sintéticos y conexiones independientes el aislamiento, las carreras de avance con edición, finalización y eliminación, la recuperación de recibos y la denegación de escrituras directas. La versión de Tareas disponible al activar HU-11 debe usar las RPCs con revisión.
 
 ## Borradores para compartir
 
