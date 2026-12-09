@@ -1,3 +1,4 @@
+import 'in_memory_task_repository.dart';
 import '../domain/models/subject.dart';
 import '../domain/repositories/subject_repository.dart';
 import '../domain/repositories/task_repository.dart';
@@ -64,8 +65,11 @@ class InMemorySubjectRepository implements SubjectRepository {
   @override
   Future<void> deleteSubject(String id) async {
     if (!_subjects.containsKey(id)) throw StateError('Subject missing');
-    if (scheduleSubjectIds.contains(id) ||
-        (await tasks.getTasks()).any((task) => task.subjectId == id)) {
+    final repository = tasks;
+    final hasTasks = repository is InMemoryTaskRepository
+        ? repository.hasSubjectAssociation(id)
+        : (await repository.getTasks()).any((task) => task.subjectId == id);
+    if (scheduleSubjectIds.contains(id) || hasTasks) {
       throw const SubjectInUse();
     }
     _subjects.remove(id);

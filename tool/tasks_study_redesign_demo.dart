@@ -8,11 +8,8 @@ import 'package:dabe_student_planner/domain/auth_repository.dart';
 import 'package:dabe_student_planner/domain/availability_service.dart';
 import 'package:dabe_student_planner/domain/models.dart'
     show ScheduleBlock, StudyPreferences;
-import 'package:dabe_student_planner/domain/models/interaction_failure.dart';
-import 'package:dabe_student_planner/domain/models/study_session.dart';
 import 'package:dabe_student_planner/domain/models/subject.dart';
 import 'package:dabe_student_planner/domain/models/task_item.dart';
-import 'package:dabe_student_planner/domain/repositories/study_session_repository.dart';
 import 'package:dabe_student_planner/domain/schedule_import.dart';
 import 'package:dabe_student_planner/features/recommendations/today_dashboard_service.dart';
 import 'package:flutter/material.dart';
@@ -22,7 +19,9 @@ final _today = DateTime(2026, 12, 4, 10);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final tasks = InMemoryTaskRepository(_user);
+  final rows = <(String, String), TaskItem>{};
+  final deleted = <(String, String)>{};
+  final tasks = InMemoryTaskRepository.shared(_user, rows, deleted);
   final subjects = InMemorySubjectRepository(_user, tasks);
 
   Future<Subject> subject(String code, String name) => subjects.createSubject(
@@ -91,7 +90,8 @@ Future<void> main() async {
     remaining: 0,
     status: 'done',
   );
-  final sessions = _DemoSessions(tasks);
+  final sessions =
+      InMemoryStudyInteractions.sharedTasks(rows, deleted).forUser(_user);
   runApp(
     StudentPlannerApp(
       repository: const _DemoAuth(),
@@ -152,59 +152,5 @@ class _DemoSchedule implements ScheduleRepository {
     required List<ImportedBlock> blocks,
   }) async {
     throw UnsupportedError('Importación fuera de esta demostración.');
-  }
-}
-
-/// Reuses the study fake's validation with the current editable demo task.
-class _DemoSessions implements StudySessionRepository {
-  _DemoSessions(this.tasks);
-
-  final InMemoryTaskRepository tasks;
-  final _receipts = <String, StudySessionReceipt>{};
-
-  @override
-  Future<StudySessionReceipt> recordSession(RecordStudySession request) async {
-    final previous = _receipts[request.operationId];
-    if (previous != null) {
-      final details = previous.session.details;
-      if (request.taskId != details.taskId ||
-          request.minutesWorked != details.minutesWorked ||
-          request.startedAt != details.startedAt ||
-          request.endedAt != details.endedAt ||
-          request.recommendationDecisionId !=
-              details.recommendationDecisionId) {
-        throw const InteractionFailure(InteractionIssue.operationConflict);
-      }
-      return previous;
-    }
-
-    final task = (await tasks.getTasks())
-        .where((task) => task.id == request.taskId)
-        .firstOrNull;
-    if (task == null) {
-      throw const InteractionFailure(InteractionIssue.notFound);
-    }
-    final fake = InMemoryStudyInteractions([task]).forUser(_user);
-    final result = await fake.recordSession(request);
-    await tasks
-        .updateTask(task.copyWith(remainingMinutes: result.remainingMinutes));
-    return _receipts[request.operationId] = StudySessionReceipt(
-      session:
-          StudySession(id: 'demo-${_receipts.length + 1}', details: request),
-      remainingMinutes: result.remainingMinutes,
-    );
-  }
-
-  @override
-  Future<List<StudySession>> listSessions(String taskId) async {
-    final sessions = _receipts.values
-        .map((receipt) => receipt.session)
-        .where((session) => session.details.taskId == taskId)
-        .toList();
-    sessions.sort((a, b) {
-      final byStart = b.details.startedAt.compareTo(a.details.startedAt);
-      return byStart != 0 ? byStart : a.id.compareTo(b.id);
-    });
-    return sessions;
   }
 }

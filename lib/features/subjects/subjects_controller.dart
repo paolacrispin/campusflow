@@ -111,7 +111,7 @@ class SubjectsController extends ChangeNotifier {
       error = switch (failure) {
         SubjectConflict() => 'Ya existe una materia con ese código y grupo.',
         SubjectInUse() =>
-          'Esta materia tiene tareas o bloques de horario vinculados.',
+          'Esta materia tiene tareas o bloques de horario vinculados. Las tareas eliminadas también conservan su vínculo.',
         SubjectAccessDenied() =>
           'No tienes permiso para modificar esta materia.',
         _ => 'No se pudo guardar el cambio. Intenta de nuevo.',

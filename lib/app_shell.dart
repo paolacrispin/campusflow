@@ -166,7 +166,10 @@ class _StarterHomeState extends State<StarterHome> {
   RecommendationFeedbackController? _feedback;
   StudyProgressController? _study;
   bool _showStudy = false;
-  late final TasksController _tasks = TasksController(widget.taskRepository);
+  late final TasksController _tasks = TasksController(
+    widget.taskRepository,
+    isSessionCurrent: _isSessionCurrent,
+  );
   late final SubjectsController _subjects = SubjectsController(
     widget.subjectRepository,
     tasks: widget.taskRepository,

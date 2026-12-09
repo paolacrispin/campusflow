@@ -7,15 +7,28 @@ import '../domain/repositories/task_repository.dart';
 /// Reproduce la revisión y la eliminación lógica de #59 para probar la UI.
 class InMemoryTaskRepository implements TaskRepository {
   final String userId;
-  final Map<String, TaskItem> _tasks = {};
-  final Set<String> _deleted = {};
+  final Map<(String, String), TaskItem> _tasks;
+  final Set<(String, String)> _deleted;
   int _nextId = 0;
 
-  InMemoryTaskRepository(this.userId);
+  InMemoryTaskRepository(String userId) : this.shared(userId, {}, {});
+
+  /// Almacén sintético compartido con las interacciones de estudio.
+  InMemoryTaskRepository.shared(this.userId, this._tasks, this._deleted);
+
+  /// La FK de Materias también conserva las asociaciones de tareas eliminadas.
+  bool hasSubjectAssociation(String subjectId) => _tasks.values.any(
+        (task) => task.userId == userId && task.subjectId == subjectId,
+      );
 
   @override
   Future<List<TaskItem>> getTasks() async {
-    final tasks = _tasks.values.where((t) => !_deleted.contains(t.id)).toList()
+    final tasks = _tasks.values
+        .where(
+          (task) =>
+              task.userId == userId && !_deleted.contains((userId, task.id)),
+        )
+        .toList()
       ..sort((a, b) => a.dueAt.compareTo(b.dueAt));
     return tasks;
   }
@@ -27,7 +40,7 @@ class InMemoryTaskRepository implements TaskRepository {
       userId: userId,
       revision: 1,
     );
-    _tasks[saved.id] = saved;
+    _tasks[(userId, saved.id)] = saved;
     return saved;
   }
 
@@ -35,14 +48,14 @@ class InMemoryTaskRepository implements TaskRepository {
   Future<TaskItem> updateTask(TaskItem task) async {
     final current = _active(task.id, missing: StateError('Task missing'));
     final saved = task.copyWith(userId: userId, revision: current.revision + 1);
-    _tasks[saved.id] = saved;
+    _tasks[(userId, saved.id)] = saved;
     return saved;
   }
 
   @override
   Future<void> toggleTaskCompleted(String taskId, bool isCompleted) async {
     final task = _active(taskId, missing: StateError('Task missing'));
-    _tasks[taskId] = task.copyWith(
+    _tasks[(userId, taskId)] = task.copyWith(
       status: isCompleted ? 'done' : 'pending',
       revision: task.revision + 1,
     );
@@ -51,7 +64,7 @@ class InMemoryTaskRepository implements TaskRepository {
   @override
   Future<void> deleteTask(String taskId) async {
     _active(taskId, missing: StateError('Task missing'));
-    _tasks.remove(taskId);
+    _tasks.remove((userId, taskId));
   }
 
   @override
@@ -84,7 +97,7 @@ class InMemoryTaskRepository implements TaskRepository {
       updatedAt: DateTime.now(),
       revision: task.revision + 1,
     );
-    _tasks[taskId] = saved;
+    _tasks[(userId, taskId)] = saved;
     return saved;
   }
 
@@ -99,20 +112,20 @@ class InMemoryTaskRepository implements TaskRepository {
       status: completed ? 'done' : 'pending',
       revision: task.revision + 1,
     );
-    _tasks[taskId] = saved;
+    _tasks[(userId, taskId)] = saved;
     return saved;
   }
 
   @override
   Future<void> softDeleteTask(String taskId, int expectedRevision) async {
     final task = _current(taskId, expectedRevision);
-    _tasks[taskId] = task.copyWith(revision: task.revision + 1);
-    _deleted.add(taskId);
+    _tasks[(userId, taskId)] = task.copyWith(revision: task.revision + 1);
+    _deleted.add((userId, taskId));
   }
 
   TaskItem _active(String taskId, {required Object missing}) {
-    final task = _tasks[taskId];
-    if (task == null || _deleted.contains(taskId)) throw missing;
+    final task = _tasks[(userId, taskId)];
+    if (task == null || _deleted.contains((userId, taskId))) throw missing;
     return task;
   }
 

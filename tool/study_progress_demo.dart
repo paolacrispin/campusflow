@@ -14,7 +14,7 @@ import 'package:dabe_student_planner/domain/schedule_import.dart';
 import 'package:dabe_student_planner/features/recommendations/today_dashboard_service.dart';
 import 'package:flutter/material.dart';
 
-import 'support/study_progress_fixture.dart';
+import 'package:dabe_student_planner/data/in_memory_task_repository.dart';
 
 void main() => runStudyInteractionsDemo();
 
@@ -58,9 +58,11 @@ Future<void> runStudyInteractionsDemo({
         remainingMinutes: 50,
       ),
   ];
-  final interactions = InMemoryStudyInteractions(fixture).forUser(user);
-  final tasks =
-      FixtureStudyTasks(interactions, fixture.map((task) => task.id).toList());
+  final rows = {for (final task in fixture) (task.userId, task.id): task};
+  final deleted = <(String, String)>{};
+  final tasks = InMemoryTaskRepository.shared(user, rows, deleted);
+  final interactions =
+      InMemoryStudyInteractions.sharedTasks(rows, deleted).forUser(user);
   final subjects = InMemorySubjectRepository(user, tasks);
   if (showTodayDashboard) {
     WidgetsFlutterBinding.ensureInitialized();

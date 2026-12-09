@@ -10,6 +10,7 @@ typedef _UserKey = (String, String);
 /// Shared fixture for scoped test repositories. Use only synthetic tasks.
 final class InMemoryStudyInteractions {
   final Map<_UserKey, TaskItem> _tasks;
+  final Set<_UserKey> _deleted;
   final _decisions =
       <(String, RecommendationIdentity), RecommendationDecision>{};
   final _decisionIdentities = <_UserKey, RecommendationIdentity>{};
@@ -21,11 +22,11 @@ final class InMemoryStudyInteractions {
   int _nextSessionId = 0;
 
   InMemoryStudyInteractions(Iterable<TaskItem> tasks)
-      : _tasks = {for (final task in tasks) (task.userId, task.id): task};
+      : _tasks = {for (final task in tasks) (task.userId, task.id): task},
+        _deleted = {};
 
   /// Lets a demo share one synthetic task store between CRUD and study sessions.
-  InMemoryStudyInteractions.sharedTasks(Map<(String, String), TaskItem> tasks)
-      : _tasks = tasks;
+  InMemoryStudyInteractions.sharedTasks(this._tasks, this._deleted);
 
   /// Bind to a synthetic authenticated user. Pass null for signed-out tests.
   /// Hooks can delay or throw before work, or after commit to model a lost
@@ -75,7 +76,11 @@ final class InMemoryInteractionRepositories
 
   TaskItem _task(String userId, String taskId) {
     requireInteractionId(taskId);
-    return _store._tasks[(userId, taskId)] ??
+    final key = (userId, taskId);
+    if (_store._deleted.contains(key)) {
+      throw const InteractionFailure(InteractionIssue.notFound);
+    }
+    return _store._tasks[key] ??
         (throw const InteractionFailure(InteractionIssue.notFound));
   }
 
@@ -87,7 +92,11 @@ final class InMemoryInteractionRepositories
   Future<RecommendationDecision?> findDecision(
     RecommendationIdentity identity,
   ) =>
-      _run((userId) => _store._decisions[(userId, identity)]);
+      _run(
+        (userId) => _store._deleted.contains((userId, identity.taskId))
+            ? null
+            : _store._decisions[(userId, identity)],
+      );
 
   @override
   Future<RecommendationDecision> recordDecision(
@@ -123,7 +132,13 @@ final class InMemoryInteractionRepositories
 
   RecommendationFeedback _feedback(String userId, String decisionId) {
     requireInteractionId(decisionId);
-    return _store._feedback[(userId, decisionId)] ??
+    final key = (userId, decisionId);
+    final identity = _store._decisionIdentities[key];
+    if (identity == null) {
+      throw const InteractionFailure(InteractionIssue.notFound);
+    }
+    _task(userId, identity.taskId);
+    return _store._feedback[key] ??
         (throw const InteractionFailure(InteractionIssue.notFound));
   }
 
@@ -189,6 +204,7 @@ final class InMemoryInteractionRepositories
             );
             _store._tasks[(userId, task.id)] = task.copyWith(
               remainingMinutes: balance,
+              revision: task.revision + 1,
             );
             return receipt;
           },
