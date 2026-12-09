@@ -1,5 +1,6 @@
 import '../../domain/availability_service.dart';
 import '../../domain/models/task_item.dart';
+import '../../domain/models/task_patch.dart';
 import '../../domain/recommendation_service.dart';
 import '../../domain/repositories/subject_repository.dart';
 import '../../domain/repositories/task_repository.dart';
@@ -115,6 +116,26 @@ class _DashboardTaskRead implements TaskRepository {
 
   @override
   Future<void> deleteTask(String taskId) => repository.deleteTask(taskId);
+
+  @override
+  Future<TaskItem> patchTask(
+    String taskId,
+    int expectedRevision,
+    TaskPatch patch,
+  ) =>
+      repository.patchTask(taskId, expectedRevision, patch);
+
+  @override
+  Future<TaskItem> setTaskCompleted(
+    String taskId,
+    int expectedRevision,
+    bool completed,
+  ) =>
+      repository.setTaskCompleted(taskId, expectedRevision, completed);
+
+  @override
+  Future<void> softDeleteTask(String taskId, int expectedRevision) =>
+      repository.softDeleteTask(taskId, expectedRevision);
 }
 
 class _DashboardAvailabilityRead extends AvailabilityService {

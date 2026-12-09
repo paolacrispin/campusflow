@@ -108,6 +108,34 @@ El fake se crea con tareas sintéticas (`InMemoryStudyInteractions(tasks).forUse
 
 **Implementado en #28, pendiente de revisión de la líder.** La migración `202612090001_recommendation_feedback.sql` depende de la de #26. Reutiliza el rol `campusflow_interactions`, `private.request_user_id()` y los recibos privados con tipo `feedback`. Al rol solo se le concede `UPDATE (useful)`. La RPC `rate_recommendation(p_operation_id, p_decision_id, p_useful)` solo la ejecuta `authenticated`. Primero recupera el recibo y después busca la decisión propia. Luego bloquea la tarea con `FOR SHARE`, con el mismo orden tarea → decisión que #26, y cambia solo `useful`. No inserta filas ni modifica `decision`, `reason_code`, tareas ni sesiones. Guarda el recibo en la misma transacción. Una decisión inexistente o ajena devuelve el mismo `CFA04`. Un voto nulo devuelve `CFA06`. Los demás códigos son los de #26. `SupabaseRecommendationFeedbackRepository` reutiliza la traducción de errores de #26. `getFeedback` lee por RLS y devuelve `notFound` si la fila no es visible. Pruebas:
 
+**Implementado en #59, pendiente de revisión de la líder.** Contrato propuesto en #59 y aprobado de palabra por la líder. La migración aditiva `202612090002_tasks_revision_soft_delete.sql` agrega a `tasks` `revision` (entero, empieza en 1) y `deleted_at`. El trigger `private.tasks_before_write` fija en el alta la revisión 1, la tarea activa y las fechas del servidor. Incrementa la revisión en toda actualización confirmada, también por la ruta directa anterior al corte. Impide modificar una tarea eliminada y solo deja marcar `deleted_at` a las RPCs. Las RPCs `patch_task(p_task_id, p_expected_revision, p_patch jsonb)`, `set_task_status(…, p_status)` y `soft_delete_task(…)` pertenecen a `campusflow_interactions`. Bloquean la tarea con `FOR UPDATE` y comparan la revisión. `patch_task` solo cambia las claves enviadas y cambia el saldo solo con `remaining_minutes` explícito. Si el nuevo estimado queda bajo el saldo sin ajuste, falla con `CFA08`. Errores nuevos: `CFA07` revisión obsoleta y `CFA08` ajuste requerido. Las tareas inexistentes, ajenas o eliminadas dan el mismo `CFA04`. Las políticas de lectura ocultan las tareas eliminadas y sus decisiones, valoraciones y sesiones, también ante acceso directo, y rechazan sesiones nuevas sobre ellas. `record_recommendation_decision` y `rate_recommendation` exigen tarea activa para operaciones nuevas, bajo el bloqueo que usa la eliminación, y siguen devolviendo los recibos previos. En Dart:
+
+- `TaskItem.revision`, `TaskPatch` y `TaskFailure(TaskIssue)`.
+- `TaskRepository.patchTask`, `setTaskCompleted` y `softDeleteTask`, implementados en Supabase y en memoria.
+- `updateTask`, `toggleTaskCompleted` y `deleteTask` se conservan hasta el corte. La eliminación con revisión se llama `softDeleteTask` porque Dart no admite dos `deleteTask`; puede renombrarse al retirar la ruta anterior.
+
+**Corte de permisos.** `supabase/pending/202612090003_tasks_cutover.sql` retira `UPDATE`, `DELETE` y `TRUNCATE` directos y limita el alta a las columnas de negocio. **No está aplicado.** Se aplica junto con el PR del cliente de Tareas de la líder. `supabase/tests/hu59_tasks_cutover.sql` lo verifica dentro de una transacción con `ROLLBACK`. Decisiones por defecto, a confirmar por la líder:
+
+- Errores en un `TaskFailure` propio.
+- Reabrir una tarea con saldo 0 se permite sin ajuste.
+- Una materia con tareas eliminadas lógicamente no se puede borrar mientras exista la FK; no se cambia Materias en este PR.
+
+Pruebas:
+
+- `test/task_revision_test.dart` (sin red).
+- `supabase/tests/hu59_tasks_revision.sql` (transacción con `ROLLBACK`).
+- `supabase/tests/hu59_tasks_cutover.sql` (corte con `ROLLBACK`).
+- `test/task_revision_repository_rls_test.dart` (concurrencia real).
+
+Evidencia del 2026-12-09 en Supabase de desarrollo:
+
+- Un ensayo con `ROLLBACK` ejecutó la migración y los dos scripts SQL completos.
+- Después se aplicó la migración aditiva.
+- Pasaron las pruebas de concurrencia de #59 (ediciones simultáneas, carrera edición/cierre/eliminación, carrera decisión/eliminación, recibos con tarea eliminada y aislamiento), #28 y #26.
+- Los datos sintéticos se limpiaron.
+
+Quedan para #12 que cada sesión nueva incremente la revisión y las carreras de avance con edición, cierre y eliminación. La retención y la purga definitiva siguen pendientes de decisión.
+
 - `test/supabase_recommendation_feedback_repository_test.dart` (sin red).
 - `supabase/tests/hu12_recommendation_feedback.sql` (transacción con `ROLLBACK`).
 - `test/recommendation_feedback_repository_rls_test.dart` (concurrencia real, incluido un cambio de decisión simultáneo con la valoración).

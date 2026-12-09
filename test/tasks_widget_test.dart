@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dabe_student_planner/design_system/campus_theme.dart';
 import 'package:dabe_student_planner/design_system/campus_components.dart';
 import 'package:dabe_student_planner/domain/models/task_item.dart';
+import 'package:dabe_student_planner/domain/models/task_patch.dart';
 import 'package:dabe_student_planner/domain/models/subject.dart';
 import 'package:dabe_student_planner/domain/repositories/task_repository.dart';
 import 'package:dabe_student_planner/domain/repositories/subject_repository.dart';
@@ -50,6 +51,19 @@ class FakeTasks implements TaskRepository {
     if (failWrite) throw StateError('private failure');
     items.removeWhere((item) => item.id == id);
   }
+
+  // Operaciones con revisión (#59): la UI aún no las usa.
+  @override
+  Future<TaskItem> patchTask(String id, int revision, TaskPatch patch) =>
+      throw UnimplementedError();
+
+  @override
+  Future<TaskItem> setTaskCompleted(String id, int revision, bool done) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> softDeleteTask(String id, int revision) =>
+      throw UnimplementedError();
 }
 
 TaskItem sample() => TaskItem(
