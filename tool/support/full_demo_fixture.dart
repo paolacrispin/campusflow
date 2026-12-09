@@ -8,6 +8,7 @@ import 'package:dabe_student_planner/domain/repositories/personal_block_reposito
 import 'package:dabe_student_planner/domain/models/study_session.dart';
 import 'package:dabe_student_planner/domain/models/subject.dart';
 import 'package:dabe_student_planner/domain/models/task_item.dart';
+import 'package:dabe_student_planner/domain/models/task_patch.dart';
 import 'package:dabe_student_planner/domain/repositories/study_session_repository.dart';
 import 'package:dabe_student_planner/domain/repositories/task_repository.dart';
 import 'package:dabe_student_planner/features/recommendations/today_dashboard_service.dart';
@@ -209,6 +210,19 @@ class DemoTasks implements TaskRepository {
     _require(taskId);
     _tasks.remove((userId, taskId));
   }
+
+  // Operaciones con revisión (#59): la demo aún usa las rutas anteriores.
+  @override
+  Future<TaskItem> patchTask(String id, int revision, TaskPatch patch) =>
+      throw UnimplementedError();
+
+  @override
+  Future<TaskItem> setTaskCompleted(String id, int revision, bool done) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> softDeleteTask(String id, int revision) =>
+      throw UnimplementedError();
 }
 
 /// Simula perder el recibo después de aplicar la escritura en memoria.

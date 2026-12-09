@@ -1,6 +1,52 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../domain/models/task_failure.dart';
 import '../domain/models/task_item.dart';
+import '../domain/models/task_patch.dart';
 import '../domain/repositories/task_repository.dart';
+
+final _uuid = RegExp(
+  r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+);
+
+/// Valida el ID y la revisión antes de llamar al servidor.
+void requireTaskRef(String taskId, int expectedRevision) {
+  if (!_uuid.hasMatch(taskId.trim())) {
+    throw const TaskFailure(TaskIssue.invalidId);
+  }
+  if (expectedRevision < 1) throw const TaskFailure(TaskIssue.invalidValue);
+}
+
+/// Traduce cualquier error a [TaskFailure] sin exponer detalles SQL.
+/// Puro: se prueba sin red.
+TaskFailure taskFailureFrom(Object error) {
+  if (error is TaskFailure) return error;
+  if (error is PostgrestException) {
+    switch (error.code) {
+      case 'CFA01':
+      case 'PGRST301': // JWT vencido o inválido.
+      case '42501': // Permiso denegado (p. ej. sin rol autenticado).
+        return const TaskFailure(TaskIssue.unauthenticated);
+      case 'CFA02':
+      case '22P02': // Texto que no es UUID.
+        return const TaskFailure(TaskIssue.invalidId);
+      case 'CFA03':
+        return const TaskFailure(TaskIssue.invalidMinutes);
+      case 'CFA04':
+        return const TaskFailure(TaskIssue.notFound);
+      case 'CFA06':
+        return const TaskFailure(TaskIssue.invalidValue);
+      case 'CFA07':
+        return const TaskFailure(TaskIssue.staleRevision);
+      case 'CFA08':
+        return const TaskFailure(TaskIssue.remainingAdjustmentRequired);
+    }
+  }
+  if (error is AuthException) {
+    return const TaskFailure(TaskIssue.unauthenticated);
+  }
+  // Red, respuesta incierta u otro fallo de almacenamiento.
+  return const TaskFailure(TaskIssue.persistence);
+}
 
 class SupabaseTaskRepository implements TaskRepository {
   final SupabaseClient _client;
@@ -90,5 +136,74 @@ class SupabaseTaskRepository implements TaskRepository {
         .eq('user_id', user.id)
         .select('id');
     if (deleted.isEmpty) throw StateError('Task not found or unavailable');
+  }
+
+  // Operaciones con revisión (#59): solo por RPC, que deriva el usuario de la
+  // sesión, bloquea la tarea y compara la revisión.
+
+  void _requireSession() {
+    final session = _client.auth.currentSession;
+    if (session == null || session.isExpired) {
+      throw const TaskFailure(TaskIssue.unauthenticated);
+    }
+  }
+
+  Future<TaskItem> _rpcTask(String fn, Map<String, dynamic> params) async {
+    try {
+      final rows = await _client.rpc<List<dynamic>>(fn, params: params);
+      if (rows.length != 1) {
+        throw const TaskFailure(TaskIssue.persistence);
+      }
+      return TaskItem.fromMap(Map<String, dynamic>.from(rows.single as Map));
+    } catch (error) {
+      throw taskFailureFrom(error);
+    }
+  }
+
+  @override
+  Future<TaskItem> patchTask(
+    String taskId,
+    int expectedRevision,
+    TaskPatch patch,
+  ) async {
+    _requireSession();
+    requireTaskRef(taskId, expectedRevision);
+    return _rpcTask('patch_task', {
+      'p_task_id': taskId.trim(),
+      'p_expected_revision': expectedRevision,
+      'p_patch': patch.toJson(),
+    });
+  }
+
+  @override
+  Future<TaskItem> setTaskCompleted(
+    String taskId,
+    int expectedRevision,
+    bool completed,
+  ) async {
+    _requireSession();
+    requireTaskRef(taskId, expectedRevision);
+    return _rpcTask('set_task_status', {
+      'p_task_id': taskId.trim(),
+      'p_expected_revision': expectedRevision,
+      'p_status': completed ? 'done' : 'pending',
+    });
+  }
+
+  @override
+  Future<void> softDeleteTask(String taskId, int expectedRevision) async {
+    _requireSession();
+    requireTaskRef(taskId, expectedRevision);
+    try {
+      await _client.rpc<dynamic>(
+        'soft_delete_task',
+        params: {
+          'p_task_id': taskId.trim(),
+          'p_expected_revision': expectedRevision,
+        },
+      );
+    } catch (error) {
+      throw taskFailureFrom(error);
+    }
   }
 }

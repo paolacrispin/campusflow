@@ -11,6 +11,9 @@ class TaskItem {
   final String status; // 'pending' | 'done'
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  /// Revisión gestionada por el servidor (#59). El cliente la envía como
+  /// `expectedRevision` al editar, cambiar el estado o eliminar.
+  final int revision;
 
   TaskItem({
     required this.id,
@@ -25,6 +28,7 @@ class TaskItem {
     this.status = 'pending',
     this.createdAt,
     this.updatedAt,
+    this.revision = 1,
   }) {
     if (title.trim().isEmpty) {
       throw ArgumentError('El título no puede estar vacío.');
@@ -58,6 +62,7 @@ class TaskItem {
     String? status,
     DateTime? createdAt,
     DateTime? updatedAt,
+    int? revision,
   }) {
     return TaskItem(
       id: id ?? this.id,
@@ -72,6 +77,7 @@ class TaskItem {
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      revision: revision ?? this.revision,
     );
   }
 
@@ -104,6 +110,7 @@ class TaskItem {
       status: map['status'] as String? ?? 'pending',
       createdAt: map['created_at'] != null ? DateTime.parse(map['created_at'] as String) : null,
       updatedAt: map['updated_at'] != null ? DateTime.parse(map['updated_at'] as String) : null,
+      revision: (map['revision'] as num?)?.toInt() ?? 1,
     );
   }
 }
