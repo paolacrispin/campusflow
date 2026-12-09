@@ -45,29 +45,6 @@ class InMemoryTaskRepository implements TaskRepository {
   }
 
   @override
-  Future<TaskItem> updateTask(TaskItem task) async {
-    final current = _active(task.id, missing: StateError('Task missing'));
-    final saved = task.copyWith(userId: userId, revision: current.revision + 1);
-    _tasks[(userId, saved.id)] = saved;
-    return saved;
-  }
-
-  @override
-  Future<void> toggleTaskCompleted(String taskId, bool isCompleted) async {
-    final task = _active(taskId, missing: StateError('Task missing'));
-    _tasks[(userId, taskId)] = task.copyWith(
-      status: isCompleted ? 'done' : 'pending',
-      revision: task.revision + 1,
-    );
-  }
-
-  @override
-  Future<void> deleteTask(String taskId) async {
-    _active(taskId, missing: StateError('Task missing'));
-    _tasks.remove((userId, taskId));
-  }
-
-  @override
   Future<TaskItem> patchTask(
     String taskId,
     int expectedRevision,
@@ -123,17 +100,12 @@ class InMemoryTaskRepository implements TaskRepository {
     _deleted.add((userId, taskId));
   }
 
-  TaskItem _active(String taskId, {required Object missing}) {
-    final task = _tasks[(userId, taskId)];
-    if (task == null || _deleted.contains((userId, taskId))) throw missing;
-    return task;
-  }
-
   TaskItem _current(String taskId, int expectedRevision) {
-    final task = _active(
-      taskId,
-      missing: const TaskFailure(TaskIssue.notFound),
-    );
+    final key = (userId, taskId);
+    final task = _tasks[key];
+    if (task == null || _deleted.contains(key)) {
+      throw const TaskFailure(TaskIssue.notFound);
+    }
     if (task.revision != expectedRevision) {
       throw const TaskFailure(TaskIssue.staleRevision);
     }

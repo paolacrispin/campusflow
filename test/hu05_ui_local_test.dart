@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../lib/domain/repositories/subject_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -122,8 +123,16 @@ void main() {
       await tester.tap(find.text('Tareas'));
       await tester.pumpAndSettle();
       expect(find.text('Tarea sintética'), findsOneWidget);
-      await SupabaseTaskRepository(client).deleteTask(task.id);
-      await SupabaseSubjectRepository(client).deleteSubject(subject.id);
+      final tasks = SupabaseTaskRepository(client);
+      await tasks.softDeleteTask(task.id, task.revision);
+      expect(
+        (await tasks.getTasks()).any((item) => item.id == task.id),
+        isFalse,
+      );
+      await expectLater(
+        SupabaseSubjectRepository(client).deleteSubject(subject.id),
+        throwsA(isA<SubjectInUse>()),
+      );
     },
     skip: !local || anonKey.isEmpty,
   );

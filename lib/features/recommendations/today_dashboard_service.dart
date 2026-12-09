@@ -108,18 +108,6 @@ class _DashboardTaskRead implements TaskRepository {
   Future<TaskItem> createTask(TaskItem task) => repository.createTask(task);
 
   @override
-  Future<TaskItem> updateTask(TaskItem task) async => _legacyWrite();
-
-  @override
-  Future<void> toggleTaskCompleted(String taskId, bool isCompleted) async =>
-      _legacyWrite();
-
-  @override
-  Future<void> deleteTask(String taskId) async => _legacyWrite();
-
-  Never _legacyWrite() => throw UnsupportedError('Tareas requiere revisión.');
-
-  @override
   Future<TaskItem> patchTask(
     String taskId,
     int expectedRevision,

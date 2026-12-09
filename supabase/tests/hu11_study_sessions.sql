@@ -12,14 +12,19 @@ insert into auth.users (id, email, aud, role)
 values ('00000000-0000-4000-a000-00000000011a', 'hu11-a@example.invalid', 'authenticated', 'authenticated'),
        ('00000000-0000-4000-a000-00000000011b', 'hu11-b@example.invalid', 'authenticated', 'authenticated');
 
--- ---------- Usuario A ----------
-set local role authenticated;
-set local request.jwt.claims = '{"sub":"00000000-0000-4000-a000-00000000011a","role":"authenticated"}';
-
+-- IDs fijos para las aserciones. Solo el setup los inserta como dueño,
+-- ya que el cliente nunca fija ID después del corte de Tareas.
 insert into public.tasks (id, user_id, title, due_at, estimated_minutes, remaining_minutes)
 values ('00000000-0000-4000-a000-0000000011a1', '00000000-0000-4000-a000-00000000011a', 'HU11 sintética 1', '2099-03-10', 60, 45),
        ('00000000-0000-4000-a000-0000000011a2', '00000000-0000-4000-a000-00000000011a', 'HU11 sintética 2', '2099-03-11', 30, 30),
        ('00000000-0000-4000-a000-0000000011a3', '00000000-0000-4000-a000-00000000011a', 'HU11 sintética 3', '2099-03-12', 30, 30);
+
+insert into public.tasks (id, user_id, title, due_at, estimated_minutes, remaining_minutes)
+values ('00000000-0000-4000-a000-0000000011b1', '00000000-0000-4000-a000-00000000011b', 'HU11 sintética B', '2099-03-10', 60, 60);
+
+-- ---------- Usuario A ----------
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-4000-a000-00000000011a","role":"authenticated"}';
 
 do $$
 declare
@@ -266,8 +271,6 @@ end $$;
 
 -- ---------- Usuario B: aislamiento ----------
 set local request.jwt.claims = '{"sub":"00000000-0000-4000-a000-00000000011b","role":"authenticated"}';
-insert into public.tasks (id, user_id, title, due_at, estimated_minutes, remaining_minutes)
-values ('00000000-0000-4000-a000-0000000011b1', '00000000-0000-4000-a000-00000000011b', 'HU11 sintética B', '2099-03-10', 60, 60);
 do $$
 declare
   r record;

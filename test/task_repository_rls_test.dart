@@ -2,7 +2,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../lib/data/supabase_task_repository.dart';
+import '../lib/domain/models/task_failure.dart';
 import '../lib/domain/models/task_item.dart';
+import '../lib/domain/models/task_patch.dart';
 import 'support/in_memory_auth_storage.dart';
 
 /// Runs only against a disposable local Supabase stack.
@@ -14,6 +16,16 @@ void main() {
   final local = uri != null &&
       (uri.host == '127.0.0.1' || uri.host == 'localhost') &&
       (uri.scheme == 'http' || uri.scheme == 'https');
+
+  final afterCutover =
+      Platform.environment['CAMPUSFLOW_TEST_TASKS_CUTOVER'] == '1';
+  Matcher taskFailure(TaskIssue issue) => throwsA(
+        isA<TaskFailure>().having((error) => error.issue, 'issue', issue),
+      );
+  final denied = throwsA(
+    isA<PostgrestException>()
+        .having((error) => error.code, 'SQLSTATE', '42501'),
+  );
 
   test(
     'CRUD persistente de tareas y aislamiento entre dos sesiones locales',
@@ -72,47 +84,88 @@ void main() {
             remainingMinutes: 31,
           ),
         ),
-        throwsA(
-          isA<PostgrestException>().having(
-            (error) => error.code,
-            'database check code',
-            '23514',
-          ),
-        ),
+        taskFailure(TaskIssue.invalidMinutes),
       );
 
-      final crossUpdate = await clientB
+      final crossUpdate = clientB
           .from('tasks')
           .update({'title': 'Forbidden'})
           .eq('id', created.id)
           .select('id');
-      expect(crossUpdate, isEmpty);
-      final crossDelete = await clientB
-          .from('tasks')
-          .delete()
-          .eq('id', created.id)
-          .select('id');
-      expect(crossDelete, isEmpty);
+      final crossDelete =
+          clientB.from('tasks').delete().eq('id', created.id).select('id');
+      if (afterCutover) {
+        await expectLater(crossUpdate, denied);
+        await expectLater(crossDelete, denied);
+        await expectLater(
+          clientA
+              .from('tasks')
+              .update({'remaining_minutes': 0}).eq('id', created.id),
+          denied,
+        );
+        await expectLater(
+          clientA.from('tasks').delete().eq('id', created.id),
+          denied,
+        );
+        final payload = {
+          'user_id': userA.id,
+          'subject_id': null,
+          'title': 'Forbidden internal column',
+          'due_at': '2030-01-01T12:00:00Z',
+          'priority': 2,
+          'estimated_minutes': 60,
+          'remaining_minutes': 45,
+          'divisible': true,
+          'status': 'pending',
+        };
+        for (final (column, value) in [
+          ('id', created.id),
+          ('revision', 2),
+          ('deleted_at', null),
+          ('created_at', '2030-01-01T12:00:00Z'),
+          ('updated_at', '2030-01-01T12:00:00Z'),
+        ]) {
+          await expectLater(
+            clientA.from('tasks').insert({...payload, column: value}),
+            denied,
+          );
+        }
+        await expectLater(
+          clientA.from('tasks').insert({...payload, 'user_id': userB.id}),
+          denied,
+        );
+      } else {
+        expect(await crossUpdate, isEmpty);
+        expect(await crossDelete, isEmpty);
+      }
       await expectLater(
-        repoB.toggleTaskCompleted(created.id, true),
-        throwsA(isA<StateError>()),
+        repoB.setTaskCompleted(created.id, created.revision, true),
+        taskFailure(TaskIssue.notFound),
       );
       await expectLater(
-        repoB
-            .updateTask(created.copyWith(userId: userB.id, title: 'Forbidden')),
-        throwsA(isA<StateError>()),
+        repoB.patchTask(
+          created.id,
+          created.revision,
+          TaskPatch(title: 'Forbidden'),
+        ),
+        taskFailure(TaskIssue.notFound),
       );
       await expectLater(
-        repoB.deleteTask(created.id),
-        throwsA(isA<StateError>()),
+        repoB.softDeleteTask(created.id, created.revision),
+        taskFailure(TaskIssue.notFound),
       );
       expect(
         (await repoA.getTasks()).singleWhere((t) => t.id == created.id).title,
         'Synthetic task',
       );
 
-      final edited =
-          await repoA.updateTask(created.copyWith(title: 'Edited task'));
+      final edited = await repoA.patchTask(
+        created.id,
+        created.revision,
+        TaskPatch(title: 'Edited task'),
+      );
+      expect(edited.revision, created.revision + 1);
+      expect(edited.remainingMinutes, 45);
       expect(edited.title, 'Edited task');
       expect(edited.dueAt.toUtc(), DateTime.utc(2030, 1, 1, 12));
       final overdue = await repoA.createTask(
@@ -126,8 +179,9 @@ void main() {
         ),
       );
       expect((await repoA.getTasks()).any((t) => t.id == overdue.id), isTrue);
-      await repoA.deleteTask(overdue.id);
-      await repoA.toggleTaskCompleted(created.id, true);
+      await repoA.softDeleteTask(overdue.id, overdue.revision);
+      final completed =
+          await repoA.setTaskCompleted(edited.id, edited.revision, true);
       expect(
         (await repoA.getTasks())
             .singleWhere((t) => t.id == created.id)
@@ -138,7 +192,10 @@ void main() {
       await expectLater(repoA.getTasks(), throwsException);
       await clientA.auth.signInWithPassword(email: emailA, password: password);
       expect((await repoA.getTasks()).any((t) => t.id == created.id), isTrue);
-      await repoA.deleteTask(created.id);
+      final reopened =
+          await repoA.setTaskCompleted(completed.id, completed.revision, false);
+      expect(reopened.remainingMinutes, 45);
+      await repoA.softDeleteTask(reopened.id, reopened.revision);
       expect((await repoA.getTasks()).any((t) => t.id == created.id), isFalse);
     },
     skip: !local || anonKey.isEmpty

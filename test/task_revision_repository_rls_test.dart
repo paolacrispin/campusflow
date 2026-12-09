@@ -25,6 +25,7 @@ import 'support/in_memory_auth_storage.dart';
 /// lógicamente). Se retiran con `supabase/tests/hu59_cleanup_synthetic.sql`.
 void main() {
   final env = Platform.environment;
+  final afterCutover = env['CAMPUSFLOW_TEST_TASKS_CUTOVER'] == '1';
   final url = env['CAMPUSFLOW_TEST_SUPABASE_URL'] ?? '';
   final anonKey = env['CAMPUSFLOW_TEST_SUPABASE_ANON_KEY'] ?? '';
   final uri = Uri.tryParse(url);
@@ -293,12 +294,33 @@ void main() {
         taskFailure(TaskIssue.notFound),
       );
 
-      // 8 · Ruta anterior al corte: sigue funcionando y aumenta la revisión.
-      final legacy = await tasksA.updateTask(
-        adjusted.copyWith(title: 'HU-59 sintética directa'),
-      );
-      expect(legacy.revision, 4);
-      expect(legacy.remainingMinutes, 25);
+      // 8 · Antes del corte, el trigger todavía protege la revisión de la ruta
+      // directa. Después del corte, aun el dueño debe escribir mediante la RPC.
+      final directChange = clientA
+          .from('tasks')
+          .update({'title': 'HU-59 sintética directa'})
+          .eq('id', adjusted.id)
+          .select()
+          .single();
+      final TaskItem updated;
+      if (afterCutover) {
+        await expectLater(
+          directChange,
+          throwsA(
+            isA<PostgrestException>()
+                .having((error) => error.code, 'code', '42501'),
+          ),
+        );
+        updated = await tasksA.patchTask(
+          adjusted.id,
+          adjusted.revision,
+          TaskPatch(title: 'HU-59 sintética por revisión'),
+        );
+      } else {
+        updated = TaskItem.fromMap(await directChange);
+      }
+      expect(updated.revision, 4);
+      expect(updated.remainingMinutes, 25);
       await expectLater(
         tasksA.patchTask(t1.id, 3, TaskPatch(title: 'Obsoleta')),
         taskFailure(TaskIssue.staleRevision),

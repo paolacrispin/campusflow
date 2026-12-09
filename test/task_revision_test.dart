@@ -392,11 +392,22 @@ void main() {
       );
     });
 
-    test('las rutas anteriores también incrementan la revisión', () async {
-      final saved = await repo.updateTask(task.copyWith(title: 'Directa'));
+    test('un parche confirmado invalida la revisión para cambios de estado',
+        () async {
+      final saved = await repo.patchTask(
+        task.id,
+        task.revision,
+        TaskPatch(title: 'Editada'),
+      );
       expect(saved.revision, 2);
-      await repo.toggleTaskCompleted(task.id, true);
-      expect((await repo.getTasks()).single.revision, 3);
+      await expectLater(
+        repo.setTaskCompleted(task.id, task.revision, true),
+        failure(TaskIssue.staleRevision),
+      );
+      final completed =
+          await repo.setTaskCompleted(saved.id, saved.revision, true);
+      expect(completed.revision, 3);
+      expect(completed.remainingMinutes, task.remainingMinutes);
     });
   });
 }
