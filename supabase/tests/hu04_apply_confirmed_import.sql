@@ -59,20 +59,33 @@ do $$ begin
   raise notice 'HU04 OK: reimportación idempotente y bloque manual intacto';
 end $$;
 
--- Lote inválido: debe fallar y no dejar cambios.
-do $$ begin
+-- El CHECK del bloque inválido se evalúa después de actualizar materias y
+-- borrar el lote PDF previo. Comparar filas completas, también IDs y lote.
+do $$
+declare
+  before_subjects jsonb;
+  before_blocks jsonb;
+begin
+  select jsonb_agg(to_jsonb(s) order by s.id)
+    into before_subjects from public.subjects s;
+  select jsonb_agg(to_jsonb(b) order by b.id)
+    into before_blocks from public.schedule_blocks b;
   begin
     perform public.apply_confirmed_import(
       '2099-02-02', '2099-06-27',
-      '[{"code":"ZZT303","grp":"A","name":"Nueva","instructor":null}]',
-      '[{"code":"ZZT303","grp":"A","weekday":9,"start_minute":0,"end_minute":60,"room":null}]'
+      '[{"code":"ZZT101","grp":"A","name":"Cambio que debe revertirse","instructor":null},
+        {"code":"ZZT303","grp":"A","name":"Nueva","instructor":null}]',
+      '[{"code":"ZZT101","grp":"A","weekday":3,"start_minute":450,"end_minute":540,"room":null},
+        {"code":"ZZT303","grp":"A","weekday":9,"start_minute":0,"end_minute":60,"room":null}]'
     );
     raise exception 'HU04 FAIL: aceptó weekday=9';
   exception when check_violation then null;
   end;
-  if exists (select 1 from public.subjects where course_code = 'ZZT303')
-     or (select count(*) from public.schedule_blocks) <> 3 then
-    raise exception 'HU04 FAIL: el lote inválido dejó cambios';
+  if before_subjects is distinct from
+       (select jsonb_agg(to_jsonb(s) order by s.id) from public.subjects s)
+     or before_blocks is distinct from
+       (select jsonb_agg(to_jsonb(b) order by b.id) from public.schedule_blocks b) then
+    raise exception 'HU04 FAIL: el lote inválido alteró materias o el lote anterior';
   end if;
   raise notice 'HU04 OK: lote inválido revertido por completo';
 end $$;

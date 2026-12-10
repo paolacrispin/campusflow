@@ -7,7 +7,7 @@ import '../lib/features/schedule/upsa_pdf_parser.dart';
 // Los PDFs reales NO se suben a Git: si no están o están vacíos, se saltan.
 // No se imprime nada del PDF (nombres de docentes/estudiantes).
 
-/// PDF de referencia del issue #3 (13 bloques).
+/// PDF de referencia del issue #3 (8 materias, 13 bloques).
 const _referencePath = 'test/fixtures/HORARIO.pdf';
 
 /// PDF local de pruebas, distinto del de referencia (7 materias, 14 bloques).
@@ -49,7 +49,7 @@ void main() {
 
       expect(result.subjects.isNotEmpty, isTrue);
       expect(result.blocks.isNotEmpty, isTrue);
-      expect(result.subjects.length, 7);
+      expect(result.subjects.length, 8);
       expect(result.blocks.length, 13);
       expect(
         result.subjects.every(
