@@ -5,9 +5,7 @@
   "buildCommand": "bash scripts/build_vercel_web.sh",
   "outputDirectory": "build/web",
   "git": {
-    "deploymentEnabled": {
-      "pacm/feat/vercel-web-preparation": false
-    }
+    "deploymentEnabled": false
   },
   "routes": [
     {
