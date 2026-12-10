@@ -14,7 +14,7 @@ El script requiere `SUPABASE_URL` con el origen HTTPS base del proyecto aprobado
 
 Para el Preview interno usar el Supabase de pruebas aprobado. En Supabase Dashboard, revisar **Authentication → URL Configuration**. Para confirmación de correo, añadir la URL exacta de la raíz del Preview a **Redirect URLs**. El cliente deriva esa URL del navegador, sin query ni fragmento. Mantener el **Site URL** del entorno compartido hasta acordar un cambio. Evitar comodines amplios para `vercel.app`. [URLs de redirección de Supabase Auth](https://supabase.com/docs/guides/auth/redirect-urls).
 
-Para Git integrado, cargar las dos variables únicamente en el entorno **Preview** mientras dure la validación interna. Esa opción requiere revisar el autor y la protección antes de conectar Git. Usar Node.js 24 y el preset **Other**, con la configuración versionada de [Vercel](../vercel.json). La publicación de producción y la configuración de sus variables corresponden al entorno acordado para el piloto.
+Para Git integrado, cargar las dos variables únicamente en el entorno **Preview** mientras dure la validación interna. Esa opción requiere revisar el autor y la protección antes de conectar Git. Usar Node.js 24 y el preset **Other**, con la configuración versionada de [Vercel](../vercel.json). La rama de preparación excluye el despliegue automático por Git en `vercel.json` para que abrir el PR conserve el Preview publicado por CLI. La publicación de producción y la configuración de sus variables corresponden al entorno acordado para el piloto.
 
 ## Publicar el artefacto compilado
 
@@ -41,6 +41,19 @@ En el Preview protegido, desde el navegador autenticado en Vercel:
 - Con las cuentas sintéticas del entorno autorizado, comprobar login, CRUD de Tareas mediante RPC, importación de un PDF sintético (revisión, confirmación y agenda), recomendaciones y registro de avance. Verificar errores visibles, cierre de sesión y aislamiento de datos al cambiar de cuenta. Limpiar los registros del ensayo por ID.
 - Mantener [#17](https://github.com/paolacrispin/campusflow/issues/17) abierto hasta registrar HTTPS de Vercel y pruebas en dispositivos físicos. El acceso a estudiantes queda para una decisión separada sobre entorno de piloto, registro de usuarios, consentimiento y condiciones de uso.
 
+### Matriz de pruebas en dispositivos físicos
+
+Usar una fila por navegador y ejecución. Anotar la fecha local, el modelo, la versión del sistema y la versión del navegador. En Safari, si la interfaz no muestra una versión separada, registrar la versión exacta de iOS. En el resultado, indicar qué casos pasaron, fallaron o quedaron sin ejecutar. Para cada incidencia, incluir el caso, los pasos y el resultado observado sin datos personales ni credenciales.
+
+| Navegador | Dispositivo y versión del sistema | Versión del navegador | Fecha (AAAA-MM-DD) | Resultado por caso | Incidencias |
+| --- | --- | --- | --- | --- | --- |
+| Android Chrome | Por registrar | Por registrar | Por registrar | Pendiente | Por registrar |
+| iOS Safari | Por registrar | Por registrar | Por registrar | Pendiente | Por registrar |
+
+- **Acceso y recarga.** Abrir el Preview por HTTPS, iniciar sesión en Vercel y luego en CampusFlow con una cuenta sintética. Recargar y comprobar la restauración de la sesión de la app. Cerrar sesión y verificar el aislamiento al entrar con la segunda cuenta sintética.
+- **Navegación y formularios.** Recorrer Hoy, Tareas, Agenda y Materias. Probar el botón Atrás, el teclado, los campos, el desplazamiento y los mensajes en una pantalla pequeña.
+- **Flujos prioritarios.** Crear, editar, completar y eliminar una tarea de prueba. Importar un PDF sintético, revisar y confirmar el horario. Probar recomendaciones y registro de avance. Limpiar exclusivamente los registros generados en la ejecución.
+
 ## Recuperación
 
 Para un Preview defectuoso, volver a la URL de un Preview protegido conocido o reconstruir su SHA con la configuración pública equivalente. Conservar un artefacto posterior al corte de permisos de Tareas que siga usando las RPC con revisión. Comprobar de nuevo encabezados, una recarga, login y CRUD antes de dar la recuperación por terminada.
@@ -51,7 +64,10 @@ Si hubiera publicación de producción autorizada más adelante, Hobby permite r
 
 - Repositorio privado y CI base aprobado sobre `60d115a5bd8aaf32627ebdeea921087fa236517e`. [GitHub Actions](https://github.com/paolacrispin/campusflow/actions/runs/48564523730).
 - Build con los valores públicos de desarrollo. Se verificaron los archivos de arranque, la inclusión de la configuración en el bundle y la equivalencia de reglas para Git y Build Output API. El marcador local `.last_build_id` se excluye del artefacto.
-- `flutter analyze` sin incidencias, `flutter test` con 502 aprobadas y 22 omitidas, y `git diff --check` aprobado. HTTPS en bucle local con Chromium a 390 × 844 y Auth simulado. Se comprobaron acceso, Hoy, Tareas, Agenda, Materias, recarga, encabezados, respuesta 304 condicional, raíz con query de Auth y 404. Esta prueba utiliza un servidor local con las reglas del artefacto y deja pendiente la comprobación del CDN de Vercel.
+- `flutter analyze` sin incidencias, `flutter test` con 502 aprobadas y 22 omitidas, y `git diff --check` aprobado. HTTPS en bucle local con Chromium a 390 × 844 y Auth simulado. Se comprobaron acceso, Hoy, Tareas, Agenda, Materias, recarga, encabezados, respuesta 304 condicional, raíz con query de Auth y 404. Esta prueba utiliza un servidor local con las reglas del artefacto.
 - Se publicó por CLI el artefacto de `1ad07e58a32d96714dacf44ddfbd8471ab74eaa3`, compilado para `campusflow-dev` (`vwtomopwiwgfbpoufhtg`). Vercel registró el Preview como `READY` con el identificador `dpl_69pC2afUJTkUNwL496LdnY6USqmV`. [Preview protegido](https://campusflow-aiaqpr6ip-paolacrispins-projects.vercel.app).
 - El proyecto Hobby ya estaba vinculado al repositorio privado. Se activó **All Deployments** sin cambiar ese vínculo ni el despliegue que recibía tráfico de producción. Por HTTPS, las solicitudes sin sesión a la raíz, a la raíz con query, a dos archivos JavaScript y a `/tareas` recibieron un 302 hacia la autenticación de Vercel. También se comprobó la redirección en los dominios del despliegue de producción preexistente.
-- Queda pendiente comprobar caché y rutas detrás de Vercel Authentication, y ejecutar los flujos con cuentas sintéticas en navegador y dispositivos físicos. Los resultados locales descritos arriba corresponden a Chromium con Auth simulado y no acreditan esos recorridos.
+- **CDN autenticado, 2026-12-10.** Se usó una sesión CLI autorizada con un token OIDC efímero del mismo proyecto. Los 44 archivos respondieron `200` y su SHA-256 coincidió con el artefacto local. Todos devolvieron `Cache-Control: public, max-age=0, must-revalidate` y `Referrer-Policy: no-referrer`. Las solicitudes condicionales devolvieron `304` en la raíz, el bootstrap, el bundle, CanvasKit WASM, una fuente y el archivo de service worker del SDK.
+- La raíz con query de Auth devolvió el mismo HTML que `/`. `/tareas`, un JavaScript inexistente, `/.env` y `/.last_build_id` devolvieron `404` con sesión autorizada. La raíz y el bundle redirigieron a Vercel sin sesión. El bundle servido incluye exclusivamente la referencia de `campusflow-dev`. [Acceso OIDC a Previews protegidos](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/trusted-sources).
+- Chromium de escritorio cargó la pantalla de acceso de Flutter y volvió a mostrarla tras recargar por HTTPS. Se verificó la entrega del bundle en ambas navegaciones. La caché se verificó por separado con las solicitudes condicionales al CDN.
+- Quedan pendientes los flujos con cuentas sintéticas en Android Chrome e iOS Safari físicos. Los resultados locales con Auth simulado no acreditan esos recorridos.
