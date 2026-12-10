@@ -1,7 +1,4 @@
--- #59 · Corte de permisos de Tareas. Candidato para revisión.
--- Mantener en pending/. Solo después de la autorización, trasladar a
--- migrations/ con un identificador posterior a 202612090004_study_sessions.sql
--- y a cualquier migración que ya esté aplicada en el entorno de destino.
+-- #59 · Corte de permisos de Tareas para el cliente con revisión.
 
 begin;
 
