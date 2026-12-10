@@ -20,6 +20,6 @@ flutter run -d web-server --web-hostname 127.0.0.1 --web-port 8171 \
 
 Abre `http://127.0.0.1:8171` en el navegador. En la tarjeta de Hoy, pulsa **Aceptar** y comprueba el estado confirmado. Pulsa **Rechazar** para cambiarlo y **Actualizar recomendación** para comprobar que se recupera la decisión y que la tarea conserva 60 minutos pendientes. Usa la vista responsive del navegador para repetirlo en móvil. Recargar la página reinicia los datos sintéticos. La demostración no requiere configurar Supabase.
 
-## Integración pendiente
+## Integración con Supabase
 
-`StudentPlannerApp.recommendationDecisionRepositoryFactory` permite inyectar un repositorio vinculado al usuario autenticado. La aplicación normal deja sin configurar esa dependencia hasta integrar el adaptador de [#26](https://github.com/paolacrispin/campusflow/issues/26). Las pruebas de widgets y la demostración usan `InMemoryStudyInteractions`. El cierre funcional de #11 requiere comprobar persistencia, recuperación de respuesta e aislamiento entre usuarios con el adaptador real.
+`StudentPlannerApp.recommendationDecisionRepositoryFactory` usa `SupabaseRecommendationDecisionRepository` en la aplicación con Supabase. **Hoy** consulta la decisión por usuario, tarea, inicio y duración de la sugerencia. La demo y las pruebas de widgets conservan `InMemoryStudyInteractions`. [Evidencia de integración](11_STUDY_INTERACTIONS.md#integración-de-hu-10-hu-11-y-hu-12-en-flutter-web).

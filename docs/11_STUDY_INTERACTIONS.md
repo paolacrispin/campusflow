@@ -286,7 +286,7 @@ Pruebas del backend: dos usuarios sintéticos, sesión ausente, IDs ajenos y tar
 | Infraestructura de Tareas | Compañera, revisión de la líder | Integrada por #74. El corte de permisos está aplicado en desarrollo. |
 | Adaptación del cliente de Tareas | Líder, revisión de la compañera | Integrada por #76 con parches, estado y eliminación por revisión. #77 retira las rutas anteriores. |
 | Persistencia de interacciones | Compañera, revisión de la líder | Backends y adaptadores de #26, #28 y #12 integrados en `main`. |
-| Activación en Flutter Web | Líder, verificación conjunta | Las interfaces de #11, #27 y #13 se prueban con fakes. Conectar sus adaptadores Supabase después de validar el corte. |
+| Activación en Flutter Web | Líder, verificación conjunta | Las tres interfaces usan sus adaptadores Supabase en la aplicación normal. Los fakes se conservan en la demo y las pruebas de widgets. |
 
 **Antes de activar HU-11 en Flutter Web.** Integrar el cliente de Tareas compatible, validar y aplicar el corte coordinado, y comprobar el flujo contra un entorno autorizado. En el esquema de destino, verificar con dos usuarios sintéticos y conexiones independientes el aislamiento, las carreras de avance con edición, finalización y eliminación, la recuperación de recibos y la denegación de escrituras directas. La versión de Tareas disponible al activar HU-11 debe usar las RPCs con revisión.
 
@@ -521,6 +521,31 @@ Las cuatro suites remotas con `CAMPUSFLOW_TEST_TASKS_CUTOVER=1` pasaron con las 
 Una transacción de limpieza eliminó, por los IDs registrados, 20 tareas, 13 filas de decisiones y valoraciones, 16 sesiones de estudio, 46 recibos, 19 sesiones de Auth y 19 tokens de renovación. La consulta posterior confirmó cero filas de esta corrida. Se conservaron ambas cuentas y los registros operativos de Auth.
 
 La validación del artefacto se hizo en el servidor local. Para un despliegue web posterior, verificar que se entregue la compilación compatible y comprobar la caché de las versiones previas. La recuperación ante fallos conserva las restricciones y corrige el cliente o el SQL hacia adelante. Este corte no habilita los adaptadores de decisiones, valoraciones ni sesiones y se autorizó exclusivamente para desarrollo.
+
+## Integración de HU-10, HU-11 y HU-12 en Flutter Web
+
+La aplicación normal conecta las tres fábricas de `StudentPlannerApp` al cliente autenticado de Supabase. Los controladores pertenecen al árbol de la cuenta activa y se descartan al cambiar de usuario. La confirmación de una sesión dispara una nueva lectura de Tareas, con el saldo y la revisión actuales del servidor. **Hoy** recalcula al regresar del registro y **Materias** vuelve a cargar su contador de tareas pendientes al abrirse.
+
+### Evidencia con dos cuentas sintéticas
+
+El 10 de diciembre de 2026 se sirvió localmente la compilación de Flutter Web 3.47.0 conectada a `campusflow-dev`, sobre la base `02f611e151303de1979bee8994d1db8e5f703430`. Las comprobaciones usaron Chromium, la interfaz de la aplicación y lecturas de PostgREST con los JWT de las dos cuentas.
+
+| Historia | Comprobación |
+|---|---|
+| HU-10 (#11, #26) | Se aceptó y rechazó una sugerencia, conservando el mismo ID y recuperando la decisión al recargar. Aceptar dejó la tarea pendiente, con los 140 minutos y la revisión 1. |
+| HU-11 (#27) | Se registraron 15 minutos vinculados a la decisión y 20 independientes. Se dejó confirmar la primera sesión en Supabase y se interrumpió su respuesta en Chromium. El reintento repitió la misma operación y conservó una única sesión vinculada. **Hoy** y **Tareas** mostraron el saldo actualizado. El servidor confirmó los saldos 140 → 125 → 105 → 0 y las revisiones 1 → 2 → 3 → 4. Con saldo cero seguía pendiente. La finalización manual la dejó en revisión 5 y redujo el contador de **Materias** de 1 a 0. |
+| HU-12 (#13, #28) | Se guardó **Sí, útil**, se cambió a **No fue útil** y se recuperó esta última valoración al recargar. Se conservaron la decisión y los IDs de las sesiones. Cambiar después la decisión a rechazada conservó la valoración y las sesiones. |
+| Cambio de cuenta | En la misma ventana se cerró sesión de A y se ingresó como B. **Hoy**, **Tareas** y **Materias** descartaron el estado de A. Las lecturas por ID de su tarea, su decisión y sus sesiones devolvieron cero filas para B. |
+
+La prueba de recarga mantuvo la misma identidad de sugerencia mediante una franja futura fija. El contrato identifica una sugerencia por tarea, inicio y duración, por lo que un recálculo con otros valores genera una sugerencia distinta.
+
+Las pruebas de widgets y controladores existentes cubren validación, doble envío, respuestas tardías y cambios de sesión. Las suites remotas con dos usuarios ejercitan errores de servidor, carreras, aislamiento e idempotencia. Los fakes de la demo conservan su configuración.
+
+### Pruebas y limpieza
+
+La ejecución local de `flutter test` obtuvo 502 aprobadas, 22 omitidas y cero fallidas. Las 22 omisiones corresponden a las integraciones y fixtures que no se configuraron para la ejecución global, según la sección de evidencia del corte. `flutter analyze` pasó sin incidencias, `flutter build web` compiló correctamente y `git diff --check` pasó. Las cuatro suites remotas de decisiones, valoraciones, sesiones y revisión de Tareas pasaron con `CAMPUSFLOW_TEST_TASKS_CUTOVER=1`, una prueba por suite y cero fallos u omisiones.
+
+El inventario posterior confirmó cero filas del ensayo tras limpiar por ID 1 materia, 1 fila de preferencias, 19 tareas, 15 filas de decisiones y valoraciones, 19 sesiones de estudio, 53 recibos, 20 sesiones de Auth y 20 tokens de renovación. Las cuentas sintéticas y los registros operativos de Auth se conservaron. La integración utiliza las migraciones y permisos vigentes.
 
 ## Borradores para compartir
 

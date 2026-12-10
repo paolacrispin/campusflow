@@ -23,8 +23,8 @@ Abre `http://127.0.0.1:8173`.
 
 La demo reutiliza la aplicación de HU-11 y su única fixture para las decisiones, el registro de sesiones y sus saldos, y las valoraciones.
 
-## Integración pendiente
+## Integración con Supabase
 
-La aplicación normal deja sin configurar `recommendationFeedbackRepositoryFactory`. La valoración integrada requiere la persistencia de decisiones y valoraciones, el aislamiento por usuario y la recuperación de respuestas. [#26](https://github.com/paolacrispin/campusflow/issues/26) · [#28](https://github.com/paolacrispin/campusflow/issues/28)
+`StudentPlannerApp.recommendationFeedbackRepositoryFactory` usa `SupabaseRecommendationFeedbackRepository` en la aplicación con Supabase. **Hoy** consulta la valoración cuando recupera el ID de la decisión confirmada. [Evidencia de integración](11_STUDY_INTERACTIONS.md#integración-de-hu-10-hu-11-y-hu-12-en-flutter-web).
 
 El registro real de avance también depende de la protección de saldo, del cliente de Tareas compatible y de la persistencia transaccional de las sesiones. [#59](https://github.com/paolacrispin/campusflow/issues/59) · [#12](https://github.com/paolacrispin/campusflow/issues/12)
