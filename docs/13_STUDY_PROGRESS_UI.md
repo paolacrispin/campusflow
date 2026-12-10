@@ -20,8 +20,8 @@ flutter run -d web-server --web-hostname 127.0.0.1 --web-port 8177 \
 
 Abre `http://127.0.0.1:8177` y entra a **Tareas**. Busca «álgebra» por materia, alterna los filtros y prueba el CRUD. Registra 15 minutos en **Preparar la presentación del proyecto** y comprueba que el saldo pasa de 45 a 30 con la misma estimación de 90. La demo usa datos sintéticos en memoria y se reinicia al recargar.
 
-## Integración pendiente
+## Integración con Supabase
 
-La aplicación normal deja vacía la fábrica `studySessionRepositoryFactory`. La conexión real requiere #26, #59, el cliente compatible de Tareas y la persistencia transaccional de #12. La demo y las pruebas leen el saldo de la misma fuente sintética que actualiza el registro de avance. Eso permite verificar la interfaz sin activar escrituras reales.
+`StudentPlannerApp.studySessionRepositoryFactory` usa `SupabaseStudySessionRepository` en la aplicación con Supabase. Tras confirmar un recibo, el controlador vuelve a leer la tarea para actualizar saldo y revisión en **Hoy** y **Tareas**. **Materias** recalcula su contador al abrir la pantalla. [Evidencia de integración](11_STUDY_INTERACTIONS.md#integración-de-hu-10-hu-11-y-hu-12-en-flutter-web).
 
 El rediseño visual mantiene el CRUD vigente de HU-05. La revisión de fila, los parches explícitos de saldo y la eliminación lógica se integrarán con los contratos de #59 en la entrega acordada para el cliente.

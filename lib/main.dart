@@ -6,7 +6,10 @@ import 'data/supabase_task_repository.dart';
 import 'data/supabase_subject_repository.dart';
 import 'data/supabase_manual_class_repository.dart';
 import 'data/supabase_personal_block_repository.dart';
+import 'data/supabase_recommendation_decision_repository.dart';
+import 'data/supabase_recommendation_feedback_repository.dart';
 import 'data/supabase_schedule_repository.dart';
+import 'data/supabase_study_session_repository.dart';
 import 'data/supabase_study_preferences_repository.dart';
 import 'app_shell.dart';
 import 'design_system/campus_theme.dart';
@@ -48,6 +51,12 @@ Future<void> main() async {
           availability: availability,
           subjects: subjects,
         ),
+        recommendationDecisionRepositoryFactory: (_) =>
+            SupabaseRecommendationDecisionRepository(client),
+        studySessionRepositoryFactory: (_) =>
+            SupabaseStudySessionRepository(client),
+        recommendationFeedbackRepositoryFactory: (_) =>
+            SupabaseRecommendationFeedbackRepository(client),
         subjectRepositoryFactory: (_, __) => subjects,
         studyPreferencesRepositoryFactory: (_) => preferences,
         agendaSources: AgendaSources(
