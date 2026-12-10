@@ -28,3 +28,6 @@ student_data/
 .DS_Store
 __pycache__/
 supabase/.temp/
+
+# vínculo y artefactos locales de Vercel
+.vercel/
