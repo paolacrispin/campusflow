@@ -397,7 +397,7 @@ void main() {
     expect(original.remainingMinutes, 120);
     await tester.tap(find.text('Tareas').last);
     await tester.pumpAndSettle();
-    await tasks.toggleTaskCompleted(original.id, true);
+    await tasks.setTaskCompleted(original.id, original.revision, true);
     await tester.tap(find.text('Hoy').last);
     await tester.pumpAndSettle();
     expect(

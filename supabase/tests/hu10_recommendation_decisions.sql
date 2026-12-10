@@ -14,13 +14,18 @@ insert into auth.users (id, email, aud, role)
 values ('00000000-0000-4000-a000-00000000010a', 'hu10-a@example.invalid', 'authenticated', 'authenticated'),
        ('00000000-0000-4000-a000-00000000010b', 'hu10-b@example.invalid', 'authenticated', 'authenticated');
 
--- ---------- Usuario A ----------
-set local role authenticated;
-set local request.jwt.claims = '{"sub":"00000000-0000-4000-a000-00000000010a","role":"authenticated"}';
-
+-- IDs fijos para las aserciones. Solo el setup los inserta como dueño,
+-- ya que el cliente nunca fija ID después del corte de Tareas.
 insert into public.tasks (id, user_id, title, due_at, estimated_minutes, remaining_minutes)
 values ('00000000-0000-4000-a000-0000000010a1', '00000000-0000-4000-a000-00000000010a', 'HU10 sintética 1', '2099-03-10', 60, 45),
        ('00000000-0000-4000-a000-0000000010a2', '00000000-0000-4000-a000-00000000010a', 'HU10 sintética 2', '2099-03-11', 30, 30);
+
+insert into public.tasks (id, user_id, title, due_at, estimated_minutes, remaining_minutes)
+values ('00000000-0000-4000-a000-0000000010b1', '00000000-0000-4000-a000-00000000010b', 'HU10 sintética B', '2099-03-10', 60, 60);
+
+-- ---------- Usuario A ----------
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-4000-a000-00000000010a","role":"authenticated"}';
 
 select set_config('hu10.tasks_before',
   (select string_agg(format('%s|%s|%s|%s|%s', id, estimated_minutes, remaining_minutes, status, updated_at), ',' order by id)
@@ -209,8 +214,6 @@ end $$;
 
 -- ---------- Usuario B: aislamiento ----------
 set local request.jwt.claims = '{"sub":"00000000-0000-4000-a000-00000000010b","role":"authenticated"}';
-insert into public.tasks (id, user_id, title, due_at, estimated_minutes, remaining_minutes)
-values ('00000000-0000-4000-a000-0000000010b1', '00000000-0000-4000-a000-00000000010b', 'HU10 sintética B', '2099-03-10', 60, 60);
 
 do $$
 declare

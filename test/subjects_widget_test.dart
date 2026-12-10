@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:dabe_student_planner/domain/models/task_patch.dart';
 
 import 'package:dabe_student_planner/app_shell.dart';
 import 'package:dabe_student_planner/design_system/campus_form_editor.dart';
@@ -248,7 +249,13 @@ void main() {
       findsOneWidget,
     );
     expect((await repo.getSubjects()), hasLength(1));
-    await tasks.deleteTask((await tasks.getTasks()).single.id);
+    final linked = (await tasks.getTasks()).single;
+    final detached = await tasks.patchTask(
+      linked.id,
+      linked.revision,
+      TaskPatch(clearSubject: true),
+    );
+    await tasks.softDeleteTask(detached.id, detached.revision);
     links.add(subject.id);
     await tryDelete();
     expect((await repo.getSubjects()), hasLength(1));
@@ -341,7 +348,7 @@ void main() {
     expect(find.bySemanticsLabel('Cargando tareas pendientes'), findsOneWidget);
 
     tasks.delayed = null;
-    await tasks.toggleTaskCompleted(first.id, true);
+    await tasks.setTaskCompleted(first.id, first.revision, true);
     await controller.load();
     await tester.pumpAndSettle();
     previous.complete([first]);
@@ -369,7 +376,7 @@ void main() {
     await _tap(tester, find.text('Materias'));
     expect(tester.widget<Text>(_count(subject)).data, '1 tarea pendiente');
     await _tap(tester, find.text('Tareas'));
-    await tasks.toggleTaskCompleted(task.id, true);
+    await tasks.setTaskCompleted(task.id, task.revision, true);
     final added = await _subject(repo, name: 'Diseño', code: 'DIS110');
     await _tap(tester, find.text('Materias'));
     expect(find.text('2 materias registradas'), findsOneWidget);

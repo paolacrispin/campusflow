@@ -6,12 +6,6 @@ abstract class TaskRepository {
   Future<List<TaskItem>> getTasks();
   Future<TaskItem> createTask(TaskItem task);
 
-  // Rutas anteriores a #59. Se retiran cuando el cliente de Tareas use las
-  // operaciones con revisión y se aplique el corte de permisos.
-  Future<TaskItem> updateTask(TaskItem task);
-  Future<void> toggleTaskCompleted(String taskId, bool isCompleted);
-  Future<void> deleteTask(String taskId);
-
   // Operaciones con revisión (#59). Fallan con TaskFailure.
 
   /// Aplica solo los campos de [patch] si la revisión vigente es

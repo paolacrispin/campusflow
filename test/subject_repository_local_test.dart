@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../lib/domain/models/task_patch.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../lib/data/supabase_schedule_repository.dart';
@@ -160,15 +161,10 @@ void main() {
         repoA.deleteSubject(created.id),
         throwsA(isA<SubjectInUse>()),
       );
-      await tasksA.updateTask(
-        TaskItem(
-          id: task.id,
-          userId: userA.id,
-          title: task.title,
-          dueAt: task.dueAt,
-          estimatedMinutes: task.estimatedMinutes,
-          remainingMinutes: task.remainingMinutes,
-        ),
+      final detached = await tasksA.patchTask(
+        task.id,
+        task.revision,
+        TaskPatch(clearSubject: true),
       );
       expect(
         (await tasksA.getTasks()).singleWhere((t) => t.id == task.id).subjectId,
@@ -209,7 +205,7 @@ void main() {
         (await repoA.getSubjects()).any((s) => s.id == created.id),
         isFalse,
       );
-      await tasksA.deleteTask(task.id);
+      await tasksA.softDeleteTask(detached.id, detached.revision);
     },
     skip: !local || anonKey.isEmpty
         ? 'Requires disposable local Supabase URL and anon key in environment.'

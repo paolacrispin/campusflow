@@ -103,60 +103,6 @@ class SupabaseTaskRepository implements TaskRepository {
     }
   }
 
-  @override
-  Future<TaskItem> updateTask(TaskItem task) async {
-    final user = _client.auth.currentUser;
-    if (user == null) throw Exception('Usuario no autenticado.');
-
-    final payload = task.toMap();
-    payload.remove('id');
-    payload['user_id'] = user.id;
-    payload['subject_id'] = task.subjectId;
-    payload['due_at'] = task.dueAt.toUtc().toIso8601String();
-    payload['updated_at'] = DateTime.now().toIso8601String();
-
-    final rows = await _client
-        .from('tasks')
-        .update(payload)
-        .eq('id', task.id)
-        .eq('user_id', user.id)
-        .select();
-    if (rows.isEmpty) throw StateError('Task not found or unavailable');
-
-    return TaskItem.fromMap(rows.single);
-  }
-
-  @override
-  Future<void> toggleTaskCompleted(String taskId, bool isCompleted) async {
-    final user = _client.auth.currentUser;
-    if (user == null) throw Exception('Usuario no autenticado.');
-
-    final updated = await _client
-        .from('tasks')
-        .update({
-          'status': isCompleted ? 'done' : 'pending',
-          'updated_at': DateTime.now().toIso8601String(),
-        })
-        .eq('id', taskId)
-        .eq('user_id', user.id)
-        .select('id');
-    if (updated.isEmpty) throw StateError('Task not found or unavailable');
-  }
-
-  @override
-  Future<void> deleteTask(String taskId) async {
-    final user = _client.auth.currentUser;
-    if (user == null) throw Exception('Usuario no autenticado.');
-
-    final deleted = await _client
-        .from('tasks')
-        .delete()
-        .eq('id', taskId)
-        .eq('user_id', user.id)
-        .select('id');
-    if (deleted.isEmpty) throw StateError('Task not found or unavailable');
-  }
-
   // Operaciones con revisión (#59): solo por RPC, que deriva el usuario de la
   // sesión, bloquea la tarea y compara la revisión.
 

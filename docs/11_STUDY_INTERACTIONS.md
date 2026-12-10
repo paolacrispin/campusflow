@@ -1,6 +1,6 @@
 # Interacciones de estudio · HU-10, HU-11 y HU-12
 
-La líder aprobó los contratos de `8b7f2c7c6ac88b21cb803056aa95d934db968c74`, los parches parciales con revisión de servidor y la eliminación lógica para el MVP. Las migraciones aditivas y los adaptadores Supabase de decisiones (#26), valoraciones (#28), tareas (#59) y sesiones (#12) están implementados e integrados en `main`. El cliente de Tareas usa las operaciones con revisión en el PR #76. Flutter Web mantiene deshabilitados los adaptadores reales de decisiones, valoraciones y sesiones hasta la activación coordinada. La política de retención y purga definitiva sigue pendiente. HU-09 está integrada mediante el PR #57. Alcance P0 a partir de [#11](https://github.com/paolacrispin/campusflow/issues/11), [#26 y sus decisiones funcionales](https://github.com/paolacrispin/campusflow/issues/26#issuecomment-7263116038), [#12](https://github.com/paolacrispin/campusflow/issues/12), [#27](https://github.com/paolacrispin/campusflow/issues/27), [#13](https://github.com/paolacrispin/campusflow/issues/13) y [#28](https://github.com/paolacrispin/campusflow/issues/28).
+La líder aprobó los contratos de `8b7f2c7c6ac88b21cb803056aa95d934db968c74`, los parches parciales con revisión de servidor y la eliminación lógica para el MVP. Las migraciones aditivas y los adaptadores Supabase de decisiones (#26), valoraciones (#28), tareas (#59) y sesiones (#12) están implementados e integrados en `main`. El PR #76 integró las operaciones con revisión en el cliente de Tareas. Flutter Web mantiene deshabilitados los adaptadores reales de decisiones, valoraciones y sesiones hasta la activación coordinada. La política de retención y purga definitiva sigue pendiente. HU-09 está integrada mediante el PR #57. Alcance P0 a partir de [#11](https://github.com/paolacrispin/campusflow/issues/11), [#26 y sus decisiones funcionales](https://github.com/paolacrispin/campusflow/issues/26#issuecomment-7263116038), [#12](https://github.com/paolacrispin/campusflow/issues/12), [#27](https://github.com/paolacrispin/campusflow/issues/27), [#13](https://github.com/paolacrispin/campusflow/issues/13) y [#28](https://github.com/paolacrispin/campusflow/issues/28).
 
 ## Arquitectura y datos
 
@@ -133,9 +133,9 @@ El contrato de #59 está aprobado por la líder. La migración aditiva `20261209
 - `TaskRepository.patchTask`, `setTaskCompleted` y `softDeleteTask`, implementados en Supabase y en memoria.
 - El cliente guarda por `patchTask`, cambia de estado por `setTaskCompleted` y elimina por `softDeleteTask` después de la confirmación. `createTask` usa el alta directa con las columnas permitidas por el corte. Envía `user_id` de la sesión para que RLS valide al propietario.
 - El formulario compara contra la revisión y los valores que vio el estudiante. Si hay conflicto, recarga. Al elegir revisar, incorpora los valores vigentes de los campos intactos y conserva los cambios del borrador. Guardar de nuevo requiere otra acción explícita. Una respuesta incierta mantiene el cambio sin confirmar y exige revisar la lectura antes de otra intención.
-- `updateTask`, `toggleTaskCompleted` y `deleteTask` subsisten temporalmente en el contrato y los adaptadores, con pruebas de transición. Las interfaces y demos de Tareas usan las operaciones con revisión. Retirar las firmas y métodos anteriores al coordinar el corte.
+- La preparación del corte retira `updateTask`, `toggleTaskCompleted` y `deleteTask` del contrato Dart, los adaptadores y los dobles de prueba. Las pruebas de transición conservan las peticiones directas contra la API para distinguir el comportamiento antes y después del corte.
 
-**Corte de permisos.** `supabase/pending/202612090003_tasks_cutover.sql` retira `UPDATE`, `DELETE` y `TRUNCATE` directos y limita el alta a las columnas de negocio. **No está aplicado.** Coordinar su aplicación con la integración del cliente y una validación autorizada del esquema efectivo. `supabase/tests/hu59_tasks_cutover.sql` lo verifica dentro de una transacción con `ROLLBACK`.
+**Corte de permisos.** `supabase/pending/202612090003_tasks_cutover.sql` retira `UPDATE`, `DELETE` y `TRUNCATE` directos y limita el alta a las columnas de negocio. **No está aplicado.** Coordinar su aplicación con la integración del cliente y una validación autorizada del esquema efectivo. `supabase/tests/hu59_tasks_cutover.sql` comprueba el candidato exacto en una transacción con `ROLLBACK` en el [ensayo desechable](#auditoría-y-activación-del-corte-de-tareas-59).
 
 **Decisiones funcionales aprobadas en #59.**
 
@@ -147,7 +147,7 @@ Pruebas:
 
 - `test/task_revision_test.dart` (sin red).
 - `supabase/tests/hu59_tasks_revision.sql` (transacción con `ROLLBACK`).
-- `supabase/tests/hu59_tasks_cutover.sql` (corte con `ROLLBACK`).
+- `supabase/tests/hu59_tasks_cutover.sql` (comportamiento tras el corte, con `ROLLBACK` de los datos de prueba).
 - `test/task_revision_repository_rls_test.dart` (concurrencia real).
 
 Evidencia del 2026-12-09 en Supabase de desarrollo:
@@ -213,7 +213,7 @@ Evidencia del 2026-12-09 en Supabase de desarrollo:
 
 **Verificación conjunta de #75 y #76.** En una instancia desechable de Supabase PostgreSQL 17.12, sin red y con la misma adaptación de `auth.uid()` descrita en #59, pasaron con `ROLLBACK` los scripts de decisiones, valoraciones, sesiones, revisión y corte. Un ensayo con el corte versionado verificó el descuento y el incremento de revisión, el rechazo de un parche, un cierre y una eliminación con revisión obsoleta, y la conservación del saldo al guardar solo el título. El reintento devolvió el recibo original sin incrementar la revisión. Al provocar un fallo del descuento, la inserción de la sesión se revirtió. La instancia quedó con cero tareas, sesiones y recibos. Esta verificación se realizó por SQL y queda pendiente validar vía API en el entorno de destino.
 
-El backend y el adaptador están integrados en `main`. La interfaz de HU-11 (#27) funciona en la demo con un repositorio en memoria. Su conexión en Flutter Web depende de la integración del cliente de Tareas del PR #76 y del corte de permisos coordinado.
+El backend y el adaptador están integrados en `main`. La interfaz de HU-11 (#27) funciona en la demo con un repositorio en memoria. Su conexión en Flutter Web depende de verificar el despliegue del cliente compatible y de aplicar el corte de permisos con autorización.
 
 ## Supabase · esquema versionado
 
@@ -284,11 +284,71 @@ Pruebas del backend: dos usuarios sintéticos, sesión ausente, IDs ajenos y tar
 | Entrega | Responsable | Estado |
 |---|---|---|
 | Infraestructura de Tareas | Compañera, revisión de la líder | Integrada por #74. El corte de permisos permanece en `supabase/pending/`. |
-| Adaptación del cliente de Tareas | Líder, revisión de la compañera | Implementada en el PR #76 con parches, estado y eliminación por revisión. Pendiente de revisión e integración en `main`. |
+| Adaptación del cliente de Tareas | Líder, revisión de la compañera | Integrada por #76 con parches, estado y eliminación por revisión. Se prepara el retiro de las rutas anteriores. |
 | Persistencia de interacciones | Compañera, revisión de la líder | Backends y adaptadores de #26, #28 y #12 integrados en `main`. |
 | Activación en Flutter Web | Líder, verificación conjunta | Las interfaces de #11, #27 y #13 se prueban con fakes. Conectar sus adaptadores Supabase después de validar el corte. |
 
 **Antes de activar HU-11 en Flutter Web.** Integrar el cliente de Tareas compatible, validar y aplicar el corte coordinado, y comprobar el flujo contra un entorno autorizado. En el esquema de destino, verificar con dos usuarios sintéticos y conexiones independientes el aislamiento, las carreras de avance con edición, finalización y eliminación, la recuperación de recibos y la denegación de escrituras directas. La versión de Tareas disponible al activar HU-11 debe usar las RPCs con revisión.
+
+## Auditoría y activación del corte de Tareas (#59)
+
+Base auditada `17e87b97c44448df60b1276fa5aff2315c5ec96f`. El candidato está en `supabase/pending/202612090003_tasks_cutover.sql`. Para esta etapa se utilizó únicamente una instancia desechable. La revisión del SQL y el ensayo en desarrollo requieren coordinación y autorización separadas.
+
+### Rutas e invariantes
+
+| Superficie | Resultado de la auditoría |
+|---|---|
+| Flutter Web y demos | Las referencias antiguas estaban en firmas, implementaciones, envoltorios y pruebas de transición. El controlador usa `patchTask`, `setTaskCompleted` y `softDeleteTask`. Se retiraron las tres rutas antiguas de Dart. El alta conserva `createTask` y `user_id` se obtiene de la sesión. El payload exacto contiene `user_id`, `subject_id`, `title`, `due_at`, `priority`, `estimated_minutes`, `remaining_minutes`, `divisible` y `status`. La UI, Hoy, Materias y las recomendaciones consultan tareas activas. |
+| Identidad y RLS | Las políticas de lectura y alta usan `auth.uid()`. Las seis RPCs de escritura operan con `private.request_user_id()` y filtran por usuario propio. La instancia arrancó con Supabase CLI 3.1.0 y PostgreSQL 17.11. La definición de `auth.uid()` instalada por Supabase quedó intacta, comprobada antes y después. SQL contrastó las dos funciones sin sesión y con los formatos JSON y legado. Las pruebas HTTP usaron sesiones JWT emitidas por Supabase Auth y probaron acceso propio, aislamiento y rechazo de un alta con otro propietario. |
+| Roles y rutas expuestas | Las seis RPCs son `SECURITY DEFINER`, tienen `search_path` vacío y su dueño es `campusflow_interactions`, rol `NOLOGIN` sin `BYPASSRLS`, membresías salientes ni propiedad de tablas protegidas. En la instancia, la API expone `public` y `graphql_public`. En `public` las únicas funciones ejecutables por `authenticated` son las seis RPCs auditadas y `apply_confirmed_import`. La importación es invocadora y modifica horario y materias. En el esquema auditado no hay vistas públicas ni una RPC que exponga `set_config` o escriba tareas por otra vía. `private` queda fuera de los esquemas expuestos. |
+| Bloqueos y recibos | #26, #28 y #12 serializan por usuario y operación y recuperan el recibo antes de verificar la elegibilidad vigente. Una carga distinta devuelve conflicto. Decisión y valoración toman primero el bloqueo de tarea, con `FOR SHARE`. Sesiones toma `FOR UPDATE` sobre la tarea y luego `FOR SHARE` sobre la decisión vinculada. Las tres RPCs de Tareas comparan revisión bajo `FOR UPDATE`. |
+| Saldo e historial | #12 guarda la sesión y descuenta el saldo vigente en la misma transacción. El trigger de #59 incrementa la revisión una vez por mutación confirmada. Repetir un recibo no descuenta ni incrementa otra vez. El parche sin ajuste conserva el saldo. Completar o reabrir también lo conserva. La eliminación lógica oculta las filas operativas, mantiene el historial y bloquea nuevas interacciones. La FK impide eliminar una materia vinculada, aunque la tarea esté eliminada lógicamente. |
+
+### Matriz de permisos efectivos observados
+
+Las concesiones de tabla y columna se midieron con `has_table_privilege` y `has_column_privilege`. El candidato también comprueba privilegios heredados, roles que el cliente puede asumir mediante `SET ROLE`, RLS habilitada, dueños de las tablas y acceso a los objetos privados. Si el estado efectivo no coincide con lo esperado, la transacción aborta.
+
+| Rol y relación | Antes | Después |
+|---|---|---|
+| `authenticated` en `tasks` | `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER` de tabla. `INSERT` y `UPDATE` efectivos en todas las columnas, con RLS y trigger según la operación. | `SELECT` de tabla con RLS. `INSERT` en las nueve columnas de alta. Sin `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER` ni `MAINTAIN`. Se deniega escribir `id`, `revision`, `deleted_at`, `created_at` y `updated_at` directamente. |
+| `authenticated` en `recommendation_feedback` y `study_sessions` | `SELECT` de tabla con RLS. | `SELECT` de tabla con RLS. Las escrituras siguen pasando por RPC. |
+| `authenticated` en `private.interaction_receipts` y `anon` en las cuatro relaciones | Sin acceso. | Sin acceso. |
+| Rol dedicado en `tasks` | `SELECT` y `UPDATE` de `subject_id`, `title`, `due_at`, `priority`, `estimated_minutes`, `remaining_minutes`, `divisible`, `status`, `updated_at` y `deleted_at`. | Igual. El trigger gestiona la revisión y las marcas de tiempo. |
+| Rol dedicado en `recommendation_feedback` | `SELECT`, alta de `user_id`, `task_id`, `suggested_start_at`, `suggested_minutes` y `decision`. `UPDATE` de `decision` y `useful`. | Igual. |
+| Rol dedicado en `study_sessions` | `SELECT` y alta de `user_id`, `task_id`, `started_at`, `ended_at`, `minutes_worked`, `operation_id`, `recommendation_decision_id` y `remaining_minutes_after`. | Igual. |
+| Rol dedicado en `private.interaction_receipts` | `SELECT` e `INSERT` de tabla bajo RLS. | Igual. |
+| Ejecución de las seis RPCs | `authenticated` puede ejecutar. `anon` no puede. | Igual. |
+
+El corte revoca también los grants directos por columna de `PUBLIC`, `anon` y `authenticated` sobre `tasks`. Un `REVOKE` de tabla por sí solo dejaba esos grants intactos. El candidato aborta si un grant incompatible permanece por herencia o por una membresía que permita cambiar de rol. La corrección de grants ajenos al candidato requiere identificar la concesión en el entorno de destino.
+
+### Evidencia de pruebas
+
+- **SQL antes.** Se aplicaron las migraciones versionadas hasta `202612090004_study_sessions.sql` sin modificar `auth.uid()`. Pasaron los scripts de decisiones, valoraciones, sesiones y transición de revisión. El último conserva las comprobaciones del trigger y RLS previos al corte.
+- **SQL del candidato.** En transacciones descartadas, el candidato revocó grants por columna agregados a `PUBLIC`, `anon` y `authenticated`. Detuvo dos ensayos separados con `UPDATE (title)` concedido por herencia y por `SET ROLE`. Después se ensayó el candidato exacto en la instancia desechable. Pasaron los scripts de corte, decisiones, valoraciones y sesiones con `ROLLBACK` de los datos de prueba. El script de corte comprueba el alta con las nueve columnas, las denegaciones de `UPDATE`, `DELETE`, `TRUNCATE` y las cinco columnas internas, el parche obsoleto tras avanzar y la existencia del historial físico y de la FK después de eliminar.
+- **API Supabase desechable antes del corte.** Pasaron cinco suites reales con Supabase Auth y PostgREST: CRUD de Tareas, revisión de tareas, decisiones, valoraciones y sesiones.
+- **API Supabase desechable después del corte.** Pasaron las mismas cinco suites y las de persistencia de Materias y la interfaz HU-05. Incluyeron sesiones concurrentes sobre saldo limitado, ediciones concurrentes, carreras con ajuste, cierre y eliminación, reintentos, aislamiento, alta con propietario ajeno denegada y escrituras directas o columnas internas denegadas. La prueba de interfaz usó la API local y verificó persistencia y cambio de cuenta. `TRUNCATE` se probó por SQL porque PostgREST no lo expone como operación de tabla.
+- **Flutter sin credenciales de integración.** `flutter analyze` salió sin incidencias. `flutter test` terminó con 502 aprobadas, 22 omitidas y cero fallidas. `flutter build web` completó y se verificaron `index.html`, `main.dart.js` y `flutter_bootstrap.js`. Apareció el aviso de fuente CupertinoIcons durante el build. `git diff --check` pasó. La suite incluye la demo integral y las regresiones de Hoy, Tareas, Materias y recomendaciones.
+
+| Omisiones de la suite general | Motivo |
+|---:|---|
+| 5 | Importación HU-04 requiere `SUPABASE_URL`, `SUPABASE_ANON_KEY` y `TEST_USER_A_EMAIL`, `TEST_USER_A_PASSWORD`, `TEST_USER_B_EMAIL` y `TEST_USER_B_PASSWORD`. |
+| 4 | CRUD de Tareas, Materias, clases manuales y la interfaz HU-05 requieren `CAMPUSFLOW_TEST_SUPABASE_URL` local desechable y `CAMPUSFLOW_TEST_SUPABASE_ANON_KEY`. CRUD, Materias y HU-05 pasaron aparte vía API. |
+| 6 | Disponibilidad, bloques personales, decisiones, valoraciones, revisión y sesiones requieren una instancia configurada. En desarrollo remoto exigen además `CAMPUSFLOW_TEST_ALLOW_REMOTE=1` y usuarios fijos. Decisiones, valoraciones, revisión y sesiones pasaron aparte vía API. |
+| 4 | Falta el PDF local de referencia `fixtures/horario_referencia.pdf`. |
+| 2 | Falta `fixtures/horario_test.pdf`, usado por extracción y vista de revisión. |
+| 1 | Falta `test/fixtures/HORARIO.pdf`. |
+
+Los scripts SQL de decisiones, valoraciones y sesiones usaban IDs de tarea fijos en altas como cliente. Sus fixtures ahora se preparan con el rol propietario para que las aserciones de interacción sigan sirviendo tras el corte. La prueba específica del corte verifica por separado que el cliente no pueda proporcionar esos IDs.
+
+### Procedimiento de activación y recuperación
+
+1. Obtener autorización para validar el entorno de desarrollo y, por separado, para programar el corte definitivo. Confirmar que el entorno de destino ya tiene las migraciones hasta `202612090004_study_sessions.sql`. Revisar allí esquemas expuestos, RPCs, RLS, membresías y grants de tabla y columna. Comparar las dos funciones de identidad instaladas usando ambas representaciones de claims y comprobar la ruta con dos usuarios sintéticos vía API. Mantener deshabilitados los adaptadores reales de interacciones.
+2. Repetir el candidato exacto en una instancia desechable antes del ensayo autorizado en desarrollo. Ejecutar `supabase/tests/hu59_tasks_revision.sql` antes del corte. Después, ejecutar `supabase/tests/hu59_tasks_cutover.sql` y las suites de decisiones, valoraciones y sesiones. Para las pruebas Dart de API tras el corte usar `CAMPUSFLOW_TEST_TASKS_CUTOVER=1`, la URL y clave pública del entorno de prueba y, para desarrollo remoto, `CAMPUSFLOW_TEST_ALLOW_REMOTE=1` y los dos usuarios sintéticos configurados. Registrar códigos y conteos sin publicar credenciales ni datos personales.
+3. Desplegar primero el cliente web que ya usa las RPCs. Verificar la versión servida, el alta, edición, cierre, reapertura y eliminación desde un navegador con caché fría y otro con la versión anterior. Revalidar la caché del HTML y del cargador web en el mecanismo de publicación existente. Una pestaña abierta o una versión antigua en caché seguirá intentando escrituras directas. Tras el corte esas peticiones deberán fallar. Pedir recargar la aplicación y comprobar el estado actual antes de repetir un cambio.
+4. Solo con autorización, trasladar el candidato a `supabase/migrations/` con un identificador posterior a `202612090004` y a toda migración ya aplicada en destino. Aplicarlo como una unidad transaccional en la ventana acordada. Verificar que el cliente compatible completa el CRUD por RPC, que las escrituras directas fallan y que las lecturas e integridad del historial siguen correctas. Mantener separada la decisión de activar las interacciones.
+5. Si falla una verificación antes del commit, dejar que la transacción se revierta y diagnosticar los permisos o la identidad efectiva. Si falla después del commit, conservar las restricciones y desactivar temporalmente las mutaciones afectadas si es necesario. Corregir hacia adelante o volver a un artefacto web conocido que también use las RPCs con revisión. Ante una respuesta incierta, recargar antes de volver a operar. Cualquier recuperación de base de datos requiere revisión y validación de saldo, revisión e historial. Restaurar DML directo no forma parte de la recuperación.
+
+**Bloqueos pendientes.** Falta validar un entorno de desarrollo expresamente autorizado y cotejar permisos y comportamiento con el destino antes de activar el corte. La ejecución de API registrada aquí corresponde al entorno desechable. Queda por acordar el manejo de versiones antiguas en caché en el despliegue real y la política de retención y purga. Una validación correcta del corte no activa decisiones, valoraciones ni sesiones en Flutter Web.
 
 ## Borradores para compartir
 

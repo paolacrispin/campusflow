@@ -22,16 +22,6 @@ class FixtureStudyTasks implements TaskRepository {
   Future<TaskItem> createTask(TaskItem task) async => _readOnly();
 
   @override
-  Future<TaskItem> updateTask(TaskItem task) async => _readOnly();
-
-  @override
-  Future<void> deleteTask(String taskId) async => _readOnly();
-
-  @override
-  Future<void> toggleTaskCompleted(String taskId, bool isCompleted) async =>
-      _readOnly();
-
-  @override
   Future<TaskItem> patchTask(String id, int revision, TaskPatch patch) async =>
       _readOnly();
 
