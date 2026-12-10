@@ -11,6 +11,57 @@ import '../lib/domain/repositories/manual_class_repository.dart';
 import '../lib/domain/schedule_import.dart';
 import 'support/in_memory_auth_storage.dart';
 
+Future<void> _expectDirectManualIsolation({
+  required SupabaseClient owner,
+  required SupabaseClient other,
+  required String blockId,
+  required String subjectId,
+}) async {
+  final ownerId = owner.auth.currentUser!.id;
+  final before = await owner
+      .from('schedule_blocks')
+      .select()
+      .eq('id', blockId)
+      .eq('source', 'manual')
+      .single();
+
+  expect(
+    await other.from('schedule_blocks').select('id').eq('id', blockId),
+    isEmpty,
+  );
+  expect(
+    await other
+        .from('schedule_blocks')
+        .update({'room': 'Intento cruzado sintético'})
+        .eq('id', blockId)
+        .select('id'),
+    isEmpty,
+  );
+  expect(
+    await other.from('schedule_blocks').delete().eq('id', blockId).select('id'),
+    isEmpty,
+  );
+  await expectLater(
+    other.from('schedule_blocks').insert({
+      'user_id': ownerId,
+      'subject_id': subjectId,
+      'weekday': 1,
+      'start_minute': 600,
+      'end_minute': 660,
+      'valid_from': '2030-02-01',
+      'valid_until': '2030-06-30',
+      'source': 'manual',
+    }),
+    throwsA(
+      isA<PostgrestException>().having((error) => error.code, 'code', '42501'),
+    ),
+  );
+  expect(
+    await owner.from('schedule_blocks').select().eq('id', blockId).single(),
+    before,
+  );
+}
+
 /// HU-15 / #30 · Solo contra un Supabase local desechable (datos sintéticos).
 void main() {
   final url = Platform.environment['CAMPUSFLOW_TEST_SUPABASE_URL'] ?? '';
@@ -97,13 +148,33 @@ void main() {
         repoB.createManualClass(klass()),
         throwsA(isA<ManualClassSubjectNotFound>()),
       );
-      final crossDelete = await clientB
-          .from('schedule_blocks')
-          .delete()
-          .eq('id', created.id)
-          .select('id');
-      expect(crossDelete, isEmpty);
       expect(userB.id, isNot(userA.id));
+      final subjectsB = SupabaseSubjectRepository(clientB);
+      final subjectB = await subjectsB.createSubject(
+        Subject(
+          id: '',
+          userId: userB.id,
+          courseCode: 'ZZM101',
+          groupCode: 'B',
+          name: 'Materia sintética B',
+        ),
+      );
+      final blockB = await repoB.createManualClass(
+        klass().copyWith(subjectId: subjectB.id),
+      );
+      await _expectDirectManualIsolation(
+        owner: clientA,
+        other: clientB,
+        blockId: created.id,
+        subjectId: subjectA.id,
+      );
+      await _expectDirectManualIsolation(
+        owner: clientB,
+        other: clientA,
+        blockId: blockB.id,
+        subjectId: subjectB.id,
+      );
+      expect((await repoB.getManualClasses()).map((b) => b.id), [blockB.id]);
 
       // Editar.
       final edited = await repoA.updateManualClass(
@@ -170,6 +241,8 @@ void main() {
       expect(keptEdited.room, 'Aula sintética');
 
       // Eliminar y limpiar datos sintéticos.
+      await repoB.deleteManualClass(blockB.id);
+      await subjectsB.deleteSubject(subjectB.id);
       await repoA.deleteManualClass(created.id);
       await repoA.deleteManualClass(overlap.id);
       expect(await repoA.getManualClasses(), isEmpty);
